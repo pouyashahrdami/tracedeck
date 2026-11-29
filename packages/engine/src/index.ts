@@ -3,3 +3,8 @@ export { indexFile } from "./indexFile.js";
 export { buildGraph, type Graph } from "./graph.js";
 export { computeSignals, type Signals, type SensitiveTag } from "./signals.js";
 export { scoreCriticality, type Criticality, type Level } from "./criticality.js";
+export { packContext, type ContextPack, type PackOptions } from "./packContext.js";
+export type { Card, Relation, LLMProvider, LLMRequest } from "./card.js";
+export { synthesizeCard, type SynthesizeInput } from "./synthesize.js";
+export { createCardStore, type CardStore, type CardHit, type StoredCard } from "./store.js";
+export { explainFile, type ExplainFileInput, type ExplainResult } from "./explainFile.js";
