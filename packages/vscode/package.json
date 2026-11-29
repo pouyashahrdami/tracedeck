@@ -11,6 +11,7 @@
   "contributes": {
     "commands": [
       { "command": "codeatlas.enable", "title": "CodeAtlas: Enable for this workspace" },
+      { "command": "codeatlas.inspect", "title": "CodeAtlas: Open Inspector & Graph" },
       { "command": "codeatlas.ask", "title": "CodeAtlas: Ask my AI to explain this function" },
       { "command": "codeatlas.openChat", "title": "CodeAtlas: Open prompt in VS Code chat" },
       { "command": "codeatlas.paste", "title": "CodeAtlas: Paste AI result" },

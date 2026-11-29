@@ -2,11 +2,12 @@ import * as vscode from "vscode";
 import path from "node:path";
 import { readFileSync } from "node:fs";
 import {
-  indexFile, buildGraph, computeSignals, scoreCriticality, packContext, buildPrompt,
+  indexFile, buildGraph, computeSignals, scoreCriticality, packContext, buildPrompt, buildFollowUpPrompt,
   parseCard, ingestInbox, unitKey, createCardStore,
   type Unit, type Lang, type Graph, type Card, type CardStore,
 } from "../../engine/src/index.ts";
 import { SKILL_MD, SETUP_PROMPT } from "./skill.ts";
+import { InspectorController, truncate } from "./inspector.ts";
 
 const LANG: Record<string, Lang> = {
   typescript: "typescript", typescriptreact: "typescript",
@@ -30,6 +31,36 @@ export function activate(ctx: vscode.ExtensionContext) {
   let graph: Graph = buildGraph([]);
   let indexing: Promise<void> | undefined;
 
+  async function revealUnit(u: Unit) {
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(root!, u.path));
+    const range = new vscode.Range(u.startLine, 0, u.startLine, 0);
+    await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.One, preserveFocus: true, selection: range });
+  }
+
+  let lastPrompt = "";
+  const inspector = new InspectorController({
+    getGraph: () => graph,
+    getCard: (u) => store.get(u),
+    onAsk: (id) => void vscode.commands.executeCommand("codeatlas.ask", id),
+    onPaste: (id) => void vscode.commands.executeCommand("codeatlas.paste", id),
+    onJump: (u) => void revealUnit(u),
+    onFollowUp: async (id, question) => {
+      const u = units.find((x) => x.id === id);
+      if (!u) return;
+      const pack = packContext(u, graph, { maxChars: 12000 });
+      const p = buildFollowUpPrompt(u, pack, question, store.get(u)?.card);
+      lastPrompt = `${p.system}\n\n${p.user}`;
+      await vscode.env.clipboard.writeText(lastPrompt);
+      await vscode.commands.executeCommand("codeatlas.openChat");
+    },
+  });
+  ctx.subscriptions.push(inspector);
+
+  const notifyChange = () => {
+    changed.fire();
+    inspector.refresh();
+  };
+
   const consented = () => ctx.workspaceState.get<boolean>(CONSENT_KEY) === true;
 
   async function reindex() {
@@ -46,7 +77,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     }
     units = all;
     graph = buildGraph(all);
-    changed.fire();
+    notifyChange();
   }
   const ensureIndex = () => (indexing ??= reindex());
 
@@ -71,7 +102,6 @@ export function activate(ctx: vscode.ExtensionContext) {
     const outPath = path.posix.join(".codeatlas", "inbox", unitKey(unit.id) + ".json");
     return { ...buildPrompt(unit, pack, { outPath }), outPath };
   }
-  let lastPrompt = "";
 
   async function pickUnit(arg?: string): Promise<Unit | undefined> {
     await ensureIndex();
@@ -87,6 +117,13 @@ export function activate(ctx: vscode.ExtensionContext) {
 
   ctx.subscriptions.push(
     vscode.commands.registerCommand("codeatlas.enable", enable),
+
+    vscode.commands.registerCommand("codeatlas.inspect", async (arg?: string) => {
+      if (!(await enable())) return;
+      const unit = await pickUnit(typeof arg === "string" ? arg : undefined);
+      if (!unit) return void vscode.window.showWarningMessage("CodeAtlas: put the cursor inside a function.");
+      inspector.open(unit.id);
+    }),
 
     vscode.commands.registerCommand("codeatlas.ask", async (arg?: string) => {
       if (!(await enable())) return;
@@ -123,7 +160,7 @@ export function activate(ctx: vscode.ExtensionContext) {
       if (!parsed.ok) return void vscode.window.showErrorMessage(`CodeAtlas: invalid card: ${parsed.error}`);
       const known = new Set(units.map((u) => u.id));
       store.put(unit, { ...parsed.card, relations: parsed.card.relations.filter((r) => known.has(r.unit)) }, { model: "pasted" });
-      changed.fire();
+      notifyChange();
       void vscode.window.showInformationMessage(`CodeAtlas: saved card for ${unit.name}.`);
     }),
 
@@ -149,19 +186,26 @@ export function activate(ctx: vscode.ExtensionContext) {
         }
         await ensureIndex();
         const rel = path.relative(root.fsPath, doc.uri.fsPath);
-        return units.filter((u) => u.id.startsWith(rel + "#") && u.kind !== "class").map((u) => {
+        return units.filter((u) => u.id.startsWith(rel + "#") && u.kind !== "class").flatMap((u) => {
           const range = new vscode.Range(u.startLine, 0, u.startLine, 0);
           const hit = store.get(u);
           const crit = scoreCriticality(computeSignals(u, graph));
           const dot = crit.level === "HIGH" ? "🔴" : crit.level === "MEDIUM" ? "🟡" : "🟢";
           const callers = graph.callersOf(u.id).length;
-          return hit
-            ? new vscode.CodeLens(range, {
-                title: `${dot} ${crit.level} · ${hit.card.summary} · ${callers} callers${hit.status === "stale" ? " · ⚠ stale" : ""}`,
-                command: hit.status === "stale" ? "codeatlas.ask" : "",
+          if (hit) {
+            const short = truncate(hit.card.summary, 52);
+            return [
+              new vscode.CodeLens(range, {
+                title: `${dot} ${crit.level} · ${short} · ${callers} callers${hit.status === "stale" ? " · ⚠ stale" : ""}`,
+                command: "codeatlas.inspect",
                 arguments: [u.id],
-              })
-            : new vscode.CodeLens(range, { title: `✨ Ask my AI · ${dot} ${crit.level} · ${callers} callers`, command: "codeatlas.ask", arguments: [u.id] });
+              }),
+            ];
+          }
+          return [
+            new vscode.CodeLens(range, { title: `✨ Ask my AI · ${dot} ${crit.level} · ${callers} callers`, command: "codeatlas.ask", arguments: [u.id] }),
+            new vscode.CodeLens(range, { title: `🔍 Graph`, command: "codeatlas.inspect", arguments: [u.id] }),
+          ];
         });
       },
     }),
@@ -182,7 +226,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     if (!consented()) return;
     await ensureIndex();
     const res = ingestInbox({ dir, units, store });
-    if (res.accepted.length) changed.fire();
+    if (res.accepted.length) notifyChange();
     if (res.rejected.length) void vscode.window.showWarningMessage(`CodeAtlas: ${res.rejected.length} card(s) rejected, see .codeatlas/rejected (${res.rejected[0]!.error}).`);
   };
   watcher.onDidCreate(ingest); watcher.onDidChange(ingest);
@@ -198,6 +242,9 @@ export function activate(ctx: vscode.ExtensionContext) {
 function card(u: Unit, c: Card, stale: boolean, graph: Graph): vscode.MarkdownString {
   const crit = scoreCriticality(computeSignals(u, graph));
   const md = new vscode.MarkdownString(undefined, true);
+  md.isTrusted = true;
+  const openArg = encodeURIComponent(JSON.stringify([u.id]));
+  md.appendMarkdown(`[Open Inspector & Graph](command:codeatlas.inspect?${openArg})\n\n`);
   md.appendMarkdown(`**${c.summary}**${stale ? "  \n⚠ _code changed since this was written_" : ""}\n\n`);
   md.appendMarkdown(`**Criticality:** ${crit.level} (${crit.score}) — ${c.criticalityReason}\n\n`);
   md.appendMarkdown(`**Purpose:** ${c.purpose}\n\n**Problem solved:** ${c.problemSolved}\n\n`);

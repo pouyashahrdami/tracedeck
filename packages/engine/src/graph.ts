@@ -35,3 +35,67 @@ export function buildGraph(units: Unit[]): Graph {
     calleesOf: (id) => callees.get(id) ?? [],
   };
 }
+
+export interface SubgraphEdge {
+  from: string;
+  to: string;
+}
+
+export interface SubgraphNode {
+  unit: Unit;
+  hop: 1 | 2;
+}
+
+export interface Subgraph {
+  center: Unit;
+  callers: SubgraphNode[];
+  callees: SubgraphNode[];
+  edges: SubgraphEdge[];
+}
+
+export function buildSubgraph(unitId: string, graph: Graph, depth: 1 | 2 = 1): Subgraph | undefined {
+  const center = graph.units.find((u) => u.id === unitId);
+  if (!center) return undefined;
+
+  const edges: SubgraphEdge[] = [];
+  const edgeKeys = new Set<string>();
+  const addEdge = (from: string, to: string) => {
+    const key = `${from}->${to}`;
+    if (!edgeKeys.has(key)) {
+      edgeKeys.add(key);
+      edges.push({ from, to });
+    }
+  };
+
+  const collect = (dir: "callers" | "callees"): SubgraphNode[] => {
+    const seen = new Set<string>([unitId]);
+    const result: SubgraphNode[] = [];
+    const step = (id: string) => (dir === "callers" ? graph.callersOf(id) : graph.calleesOf(id));
+
+    const expand = (parents: Unit[], hop: 1 | 2): Unit[] => {
+      const added: Unit[] = [];
+      for (const parent of parents) {
+        for (const u of step(parent.id)) {
+          addEdge(dir === "callers" ? u.id : parent.id, dir === "callers" ? parent.id : u.id);
+          if (!seen.has(u.id)) {
+            seen.add(u.id);
+            result.push({ unit: u, hop });
+            added.push(u);
+          }
+        }
+      }
+      return added;
+    };
+
+    const hop1 = expand([center], 1);
+    if (depth === 2) expand(hop1, 2);
+    return result;
+  };
+
+  return {
+    center,
+    callers: collect("callers"),
+    callees: collect("callees"),
+    edges,
+  };
+}

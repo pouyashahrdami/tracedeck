@@ -1,11 +1,11 @@
 export * from "./types.js";
 export { indexFile } from "./indexFile.js";
-export { buildGraph, type Graph } from "./graph.js";
+export { buildGraph, buildSubgraph, type Graph, type Subgraph, type SubgraphEdge, type SubgraphNode } from "./graph.js";
 export { computeSignals, type Signals, type SensitiveTag } from "./signals.js";
 export { scoreCriticality, type Criticality, type Level } from "./criticality.js";
 export { packContext, type ContextPack, type PackOptions } from "./packContext.js";
-export type { Card, Relation, LLMProvider, LLMRequest } from "./card.js";
-export { synthesizeCard, parseCard, buildPrompt, type SynthesizeInput, type Parsed } from "./synthesize.js";
+export type { Card, CardInput, CardOutput, Relation, LLMProvider, LLMRequest } from "./card.js";
+export { synthesizeCard, parseCard, buildPrompt, buildFollowUpPrompt, type SynthesizeInput, type Parsed } from "./synthesize.js";
 export { ingestInbox, unitKey, type IngestInput, type IngestResult } from "./ingest.js";
 export { createCardStore, type CardStore, type CardHit, type StoredCard } from "./store.js";
 export { explainFile, type ExplainFileInput, type ExplainResult } from "./explainFile.js";

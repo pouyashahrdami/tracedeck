@@ -1,12 +1,13 @@
-import type { Card, LLMProvider, Relation } from "./card.js";
+import type { Card, CardInput, CardOutput, LLMProvider, Relation } from "./card.js";
 import type { ContextPack } from "./packContext.js";
 import type { Unit } from "./types.js";
 
 const SYSTEM = `You explain source code to developers who are new to a codebase.
-Reply with ONE JSON object and nothing else, with exactly these keys:
+Reply with ONE JSON object and nothing else, with these keys:
 summary (one line), purpose, problemSolved, sideEffects (string[]),
 relations ([{unit, role: "calls"|"calledBy", note}]), criticalityReason,
-gotchas (string[]), confidence (0-1).
+gotchas (string[]), confidence (0-1),
+and optional inputs ([{name, source, note}]), outputs ({type, description}).
 Rules: be concrete, do not invent behavior that is not in the code, and only
 reference units by the exact ids listed in the context.`;
 
@@ -46,6 +47,37 @@ export function buildPrompt(unit: Unit, pack: ContextPack, opts: { outPath?: str
   return { system: SYSTEM, user: parts.join("\n\n") };
 }
 
+export function buildFollowUpPrompt(
+  unit: Unit,
+  pack: ContextPack,
+  question: string,
+  card?: Card,
+): { system: string; user: string } {
+  const parts = [pack.text];
+  if (card) {
+    parts.push(
+      `Existing CodeAtlas card for ${unit.id}:\n${JSON.stringify(
+        {
+          summary: card.summary,
+          purpose: card.purpose,
+          problemSolved: card.problemSolved,
+          inputs: card.inputs,
+          outputs: card.outputs,
+          sideEffects: card.sideEffects,
+          gotchas: card.gotchas,
+        },
+        null,
+        2,
+      )}`,
+    );
+  }
+  parts.push(`Question about ${unit.id}: ${question}`);
+  return {
+    system: "You are helping a developer understand this specific function in context. Answer concisely and concretely using only facts visible in the code and relations.",
+    user: parts.join("\n\n"),
+  };
+}
+
 export type Parsed = { ok: true; card: Card } | { ok: false; error: string };
 
 export function parseCard(raw: string): Parsed {
@@ -80,6 +112,25 @@ export function parseCard(raw: string): Parsed {
     }
     relations.push({ unit: r.unit, role: r.role, note: r.note });
   }
+  let inputs: CardInput[] | undefined;
+  if (o.inputs !== undefined && o.inputs !== null) {
+    if (!Array.isArray(o.inputs)) return { ok: false, error: `"inputs" must be an array` };
+    inputs = [];
+    for (const item of o.inputs as Record<string, unknown>[]) {
+      if (typeof item?.name !== "string" || typeof item?.source !== "string" || typeof item?.note !== "string") {
+        return { ok: false, error: `bad input entry` };
+      }
+      inputs.push({ name: item.name, source: item.source, note: item.note });
+    }
+  }
+  let outputs: CardOutput | undefined;
+  if (o.outputs !== undefined && o.outputs !== null) {
+    const out = o.outputs as Record<string, unknown>;
+    if (typeof out !== "object" || out === null || typeof out.type !== "string" || typeof out.description !== "string") {
+      return { ok: false, error: `"outputs" must be {type, description}` };
+    }
+    outputs = { type: out.type, description: out.description };
+  }
   return {
     ok: true,
     card: {
@@ -91,6 +142,8 @@ export function parseCard(raw: string): Parsed {
       criticalityReason: str("criticalityReason")!,
       gotchas,
       confidence: o.confidence,
+      ...(inputs ? { inputs } : {}),
+      ...(outputs ? { outputs } : {}),
     },
   };
 }

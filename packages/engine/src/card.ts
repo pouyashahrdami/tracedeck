@@ -14,6 +14,17 @@ export interface Relation {
   note: string;
 }
 
+export interface CardInput {
+  name: string;
+  source: string;
+  note: string;
+}
+
+export interface CardOutput {
+  type: string;
+  description: string;
+}
+
 export interface Card {
   summary: string;
   purpose: string;
@@ -24,4 +35,6 @@ export interface Card {
   gotchas: string[];
   /** 0-1, self-reported by the model */
   confidence: number;
+  inputs?: CardInput[];
+  outputs?: CardOutput;
 }

@@ -17,4 +17,8 @@ export interface Unit {
   calls: string[];
   /** Raw source text of the unit */
   body: string;
+  /** Parameter signatures extracted from the AST (empty for classes/no-arg functions) */
+  params?: string[];
+  /** Return type annotation extracted from the AST, if present */
+  returnType?: string;
 }

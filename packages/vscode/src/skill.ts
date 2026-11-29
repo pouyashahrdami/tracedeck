@@ -24,6 +24,8 @@ You supply the explanation as a JSON "card".
 - criticalityReason: string, what breaks or who is hurt if this is wrong
 - gotchas: string[]
 - confidence: number from 0 to 1
+- inputs (optional): [{ name: string, source: string, note: string }] (where inputs are fed from)
+- outputs (optional): { type: string, description: string } (what it returns/emits)
 
 Be concrete. Do not invent behavior that is not in the code shown.
 `;

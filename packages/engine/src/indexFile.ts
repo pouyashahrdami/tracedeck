@@ -53,12 +53,26 @@ export async function indexFile(input: IndexInput): Promise<Unit[]> {
   const units: Unit[] = [];
   const isPy = input.lang === "python";
 
+  const extractSignature = (node: Node, kind: Unit["kind"]) => {
+    if (kind === "class") return {};
+    const paramsNode = node.childForFieldName("parameters");
+    const singleParam = node.childForFieldName("parameter");
+    const params = paramsNode
+      ? paramsNode.namedChildren.map((c) => c.text.replace(/\s+/g, " ").trim()).filter(Boolean)
+      : singleParam
+        ? [singleParam.text.trim()]
+        : [];
+    const retText = node.childForFieldName("return_type")?.text.replace(/^[:\s->]+/, "").trim();
+    return { params, ...(retText ? { returnType: retText } : {}) };
+  };
+
   const push = (
     node: Node,
     name: string,
     kind: Unit["kind"],
     owner: string | undefined,
     exported: boolean,
+    sigNode: Node = node,
   ) => {
     const qualifiedName = owner ? `${owner}.${name}` : name;
     units.push({
@@ -73,6 +87,7 @@ export async function indexFile(input: IndexInput): Promise<Unit[]> {
       exported,
       calls: collectCalls(node, isPy),
       body: node.text,
+      ...extractSignature(sigNode, kind),
     });
   };
 
@@ -114,7 +129,7 @@ export async function indexFile(input: IndexInput): Promise<Unit[]> {
             const value = d?.childForFieldName("value");
             const name = d?.childForFieldName("name")?.text;
             if (d && value && name && (value.type === "arrow_function" || value.type === "function_expression")) {
-              push(child, name, "function", owner, exported);
+              push(child, name, "function", owner, exported, value);
             }
           }
           break;
