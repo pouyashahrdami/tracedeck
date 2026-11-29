@@ -22,16 +22,16 @@ const EXT_LANG: Record<string, Lang> = {
   ".ts": "typescript", ".tsx": "typescript", ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript",
   ".py": "python", ".sql": "sql",
 };
-const IGNORE = "**/{node_modules,.git,dist,build,out,.venv,venv,__pycache__,.codeatlas}/**";
+const IGNORE = "**/{node_modules,.git,dist,build,out,.venv,venv,__pycache__,.tracedeck}/**";
 const SECRET = /(^|\/)(\.env.*|.*\.(pem|key|p12)|.*secret.*|.*credential.*)$/i;
-const CONSENT_KEY = "codeatlas.consent";
+const CONSENT_KEY = "tracedeck.consent";
 const MAX_FILES = 2000;
 
 export function activate(ctx: vscode.ExtensionContext) {
-  process.env.CODEATLAS_WASM_DIR = path.join(ctx.extensionPath, "dist", "wasm");
+  process.env.TRACEDECK_WASM_DIR = path.join(ctx.extensionPath, "dist", "wasm");
   const root = vscode.workspace.workspaceFolders?.[0]?.uri;
   if (!root) return;
-  const dir = path.join(root.fsPath, ".codeatlas");
+  const dir = path.join(root.fsPath, ".tracedeck");
   const store: CardStore = createCardStore(dir);
   const folderStore: FolderStore = createFolderStore(dir);
   const changed = new vscode.EventEmitter<void>();
@@ -61,8 +61,8 @@ export function activate(ctx: vscode.ExtensionContext) {
   const inspector = new InspectorController({
     getGraph: () => graph,
     getCard: (u) => store.get(u),
-    onAsk: (id) => void vscode.commands.executeCommand("codeatlas.ask", id),
-    onPaste: (id) => void vscode.commands.executeCommand("codeatlas.paste", id),
+    onAsk: (id) => void vscode.commands.executeCommand("tracedeck.ask", id),
+    onPaste: (id) => void vscode.commands.executeCommand("tracedeck.paste", id),
     onJump: jumpToUnit,
     onExplainMissing: async (unitIds) => {
       const pending = unitIds
@@ -130,12 +130,12 @@ export function activate(ctx: vscode.ExtensionContext) {
     getTrail: () => trailIds.map((id) => units.find((u) => u.id === id)).filter((u): u is Unit => !!u),
     getFilter: () => explorer.getFilter(),
     getActiveContext,
-    onEnable: () => void vscode.commands.executeCommand("codeatlas.enable"),
-    onInstallSkill: () => void vscode.commands.executeCommand("codeatlas.installSkill"),
-    onPickAiTarget: () => void vscode.commands.executeCommand("codeatlas.pickAiTarget"),
+    onEnable: () => void vscode.commands.executeCommand("tracedeck.enable"),
+    onInstallSkill: () => void vscode.commands.executeCommand("tracedeck.installSkill"),
+    onPickAiTarget: () => void vscode.commands.executeCommand("tracedeck.pickAiTarget"),
     onSetFilter: applyFilter,
-    onAsk: (id) => void vscode.commands.executeCommand("codeatlas.ask", id),
-    onInspect: (id) => void vscode.commands.executeCommand("codeatlas.inspect", id),
+    onAsk: (id) => void vscode.commands.executeCommand("tracedeck.ask", id),
+    onInspect: (id) => void vscode.commands.executeCommand("tracedeck.inspect", id),
     onTraceFlow: (id) => {
       if (!consented()) return;
       trailIds = [id, ...trailIds.filter((x) => x !== id)].slice(0, 12);
@@ -143,20 +143,20 @@ export function activate(ctx: vscode.ExtensionContext) {
       hud.refresh();
     },
     onJump: jumpToUnit,
-    onExplainFile: (filePath) => void vscode.commands.executeCommand("codeatlas.explainFile", filePath),
-    onExplainFolder: (folderPath) => void vscode.commands.executeCommand("codeatlas.explainFolder", folderPath),
-    onExplainTopHubs: () => void vscode.commands.executeCommand("codeatlas.explainTopHubs"),
+    onExplainFile: (filePath) => void vscode.commands.executeCommand("tracedeck.explainFile", filePath),
+    onExplainFolder: (folderPath) => void vscode.commands.executeCommand("tracedeck.explainFolder", folderPath),
+    onExplainTopHubs: () => void vscode.commands.executeCommand("tracedeck.explainTopHubs"),
   });
 
-  const explorerView = vscode.window.createTreeView("codeatlas.explorer", { treeDataProvider: explorer });
+  const explorerView = vscode.window.createTreeView("tracedeck.explorer", { treeDataProvider: explorer });
   explorer.attachView(explorerView);
 
   const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
-  statusBar.command = "codeatlas.pickAiTarget";
+  statusBar.command = "tracedeck.pickAiTarget";
   const updateStatusBar = () => {
     const label = AI_TARGET_LABELS[getConfiguredAiTarget()];
-    statusBar.text = `$(sparkle) CodeAtlas: ${label}`;
-    statusBar.tooltip = "Click to choose which AI assistant CodeAtlas sends prompts to";
+    statusBar.text = `$(sparkle) TraceDeck: ${label}`;
+    statusBar.tooltip = "Click to choose which AI assistant TraceDeck sends prompts to";
     statusBar.show();
   };
   updateStatusBar();
@@ -178,11 +178,11 @@ export function activate(ctx: vscode.ExtensionContext) {
     statusBar,
     explorerView,
     { dispose: () => { if (cursorTimer) clearTimeout(cursorTimer); } },
-    vscode.window.registerWebviewViewProvider("codeatlas.hud", hud),
+    vscode.window.registerWebviewViewProvider("tracedeck.hud", hud),
     vscode.window.onDidChangeActiveTextEditor(scheduleHudRefresh),
     vscode.window.onDidChangeTextEditorSelection(scheduleHudRefresh),
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("codeatlas.aiTarget")) {
+      if (e.affectsConfiguration("tracedeck.aiTarget")) {
         updateStatusBar();
         hud.refresh();
         inspector.refresh();
@@ -223,7 +223,7 @@ export function activate(ctx: vscode.ExtensionContext) {
   async function enable(): Promise<boolean> {
     if (consented()) return true;
     const pick = await vscode.window.showInformationMessage(
-      "CodeAtlas reads your source to build prompts. Nothing is sent anywhere by this extension: you choose which AI receives each prompt. Cards are stored in .codeatlas/ (add it to .gitignore). Secrets files (.env, keys) are skipped.",
+      "TraceDeck reads your source to build prompts. Nothing is sent anywhere by this extension: you choose which AI receives each prompt. Cards are stored in .tracedeck/ (add it to .gitignore). Secrets files (.env, keys) are skipped.",
       { modal: true }, "Enable for this workspace");
     if (!pick) return false;
     await ctx.workspaceState.update(CONSENT_KEY, true);
@@ -234,7 +234,7 @@ export function activate(ctx: vscode.ExtensionContext) {
 
   function promptFor(unit: Unit) {
     const pack = packContext(unit, graph, { maxChars: 12000 });
-    const outPath = path.posix.join(".codeatlas", "inbox", unitKey(unit.id) + ".json");
+    const outPath = path.posix.join(".tracedeck", "inbox", unitKey(unit.id) + ".json");
     return { ...buildPrompt(unit, pack, { outPath }), outPath };
   }
 
@@ -259,27 +259,27 @@ export function activate(ctx: vscode.ExtensionContext) {
   }
 
   ctx.subscriptions.push(
-    vscode.commands.registerCommand("codeatlas.enable", enable),
+    vscode.commands.registerCommand("tracedeck.enable", enable),
 
-    vscode.commands.registerCommand("codeatlas.inspect", async (arg?: string | UnitNode) => {
+    vscode.commands.registerCommand("tracedeck.inspect", async (arg?: string | UnitNode) => {
       if (!(await enable())) return;
       const unit = await pickUnit(arg);
-      if (!unit) return void vscode.window.showWarningMessage("CodeAtlas: put the cursor inside a function.");
+      if (!unit) return void vscode.window.showWarningMessage("TraceDeck: put the cursor inside a function.");
       recordTrail(unit);
       void revealUnit(unit);
       inspector.open(unit.id);
     }),
 
-    vscode.commands.registerCommand("codeatlas.ask", async (arg?: string | UnitNode) => {
+    vscode.commands.registerCommand("tracedeck.ask", async (arg?: string | UnitNode) => {
       if (!(await enable())) return;
       const unit = await pickUnit(arg);
-      if (!unit) return void vscode.window.showWarningMessage("CodeAtlas: put the cursor inside a function.");
+      if (!unit) return void vscode.window.showWarningMessage("TraceDeck: put the cursor inside a function.");
       const p = promptFor(unit);
       lastPrompt = `${p.system}\n\n${p.user}`;
       await dispatchPromptToAi(lastPrompt, p.outPath);
     }),
 
-    vscode.commands.registerCommand("codeatlas.explainFile", async (node?: FileNode | string) => {
+    vscode.commands.registerCommand("tracedeck.explainFile", async (node?: FileNode | string) => {
       if (!(await enable())) return;
       await ensureIndex();
       const targetPath =
@@ -293,12 +293,12 @@ export function activate(ctx: vscode.ExtensionContext) {
       if (!targetPath) return;
       const pending = units.filter((u) => u.path === targetPath && u.kind !== "class" && store.get(u)?.status !== "fresh");
       if (pending.length === 0) {
-        return void vscode.window.showInformationMessage(`CodeAtlas: all functions in ${path.basename(targetPath)} already have fresh cards.`);
+        return void vscode.window.showInformationMessage(`TraceDeck: all functions in ${path.basename(targetPath)} already have fresh cards.`);
       }
       await dispatchBatchPrompt(pending, `Explain each of these ${pending.length} functions in ${targetPath}, writing one JSON card per path:`);
     }),
 
-    vscode.commands.registerCommand("codeatlas.explainFolder", async (node?: FolderNode | string) => {
+    vscode.commands.registerCommand("tracedeck.explainFolder", async (node?: FolderNode | string) => {
       if (!(await enable())) return;
       await ensureIndex();
       const targetFolder =
@@ -321,7 +321,7 @@ export function activate(ctx: vscode.ExtensionContext) {
       await dispatchPromptToAi(prompt);
     }),
 
-    vscode.commands.registerCommand("codeatlas.explainTopHubs", async () => {
+    vscode.commands.registerCommand("tracedeck.explainTopHubs", async () => {
       if (!(await enable())) return;
       await ensureIndex();
       const pending = rankHubs(graph, 12)
@@ -329,21 +329,21 @@ export function activate(ctx: vscode.ExtensionContext) {
         .filter((u) => store.get(u)?.status !== "fresh")
         .slice(0, 5);
       if (pending.length === 0) {
-        return void vscode.window.showInformationMessage("CodeAtlas: all top hubs already have fresh cards.");
+        return void vscode.window.showInformationMessage("TraceDeck: all top hubs already have fresh cards.");
       }
       await dispatchBatchPrompt(pending, `Explain each of these ${pending.length} architectural hub functions, writing one JSON card per path:`);
     }),
 
-    vscode.commands.registerCommand("codeatlas.openChat", async () => {
-      if (!lastPrompt) return void vscode.window.showWarningMessage("CodeAtlas: run Ask AI first.");
+    vscode.commands.registerCommand("tracedeck.openChat", async () => {
+      if (!lastPrompt) return void vscode.window.showWarningMessage("TraceDeck: run Ask AI first.");
       await dispatchPromptToAi(lastPrompt);
     }),
 
-    vscode.commands.registerCommand("codeatlas.pickAiTarget", async () => {
+    vscode.commands.registerCommand("tracedeck.pickAiTarget", async () => {
       await pickAiTarget();
     }),
 
-    vscode.commands.registerCommand("codeatlas.filterExplorer", async () => {
+    vscode.commands.registerCommand("tracedeck.filterExplorer", async () => {
       const current = explorer.getFilter();
       const items: Array<vscode.QuickPickItem & { filter: ExplorerFilter }> = [
         { label: "All units", description: current === "all" ? "Current" : undefined, filter: "all" },
@@ -355,37 +355,37 @@ export function activate(ctx: vscode.ExtensionContext) {
       if (pick) applyFilter(pick.filter);
     }),
 
-    vscode.commands.registerCommand("codeatlas.refreshSidebar", async () => {
+    vscode.commands.registerCommand("tracedeck.refreshSidebar", async () => {
       if (!(await enable())) return;
       indexing = reindex();
       await indexing;
     }),
 
-    vscode.commands.registerCommand("codeatlas.paste", async (arg?: string) => {
+    vscode.commands.registerCommand("tracedeck.paste", async (arg?: string) => {
       const unit = await pickUnit(typeof arg === "string" ? arg : undefined);
-      if (!unit) return void vscode.window.showWarningMessage("CodeAtlas: put the cursor inside a function.");
+      if (!unit) return void vscode.window.showWarningMessage("TraceDeck: put the cursor inside a function.");
       let raw = await vscode.env.clipboard.readText();
       let parsed = parseCard(raw);
       if (!parsed.ok) {
         raw = (await vscode.window.showInputBox({ prompt: `Clipboard is not a valid card (${parsed.error}). Paste the JSON here`, ignoreFocusOut: true })) ?? "";
         parsed = parseCard(raw);
       }
-      if (!parsed.ok) return void vscode.window.showErrorMessage(`CodeAtlas: invalid card: ${parsed.error}`);
+      if (!parsed.ok) return void vscode.window.showErrorMessage(`TraceDeck: invalid card: ${parsed.error}`);
       const known = new Set(units.map((u) => u.id));
       store.put(unit, { ...parsed.card, relations: parsed.card.relations.filter((r) => known.has(r.unit)) }, { model: "pasted" });
       notifyChange();
-      void vscode.window.showInformationMessage(`CodeAtlas: saved card for ${unit.name}.`);
+      void vscode.window.showInformationMessage(`TraceDeck: saved card for ${unit.name}.`);
     }),
 
-    vscode.commands.registerCommand("codeatlas.installSkill", async () => {
+    vscode.commands.registerCommand("tracedeck.installSkill", async () => {
       const enc = new TextEncoder();
-      for (const base of [".claude/skills/codeatlas", ".agents/skills/codeatlas"]) {
+      for (const base of [".claude/skills/tracedeck", ".agents/skills/tracedeck"]) {
         await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(root, base, "SKILL.md"), enc.encode(SKILL_MD));
       }
       const mdTargets = ["AGENTS.md", "CLAUDE.md"].filter((f) => existsSync(path.join(root.fsPath, f)));
       if (mdTargets.length) {
         const choice = await vscode.window.showInformationMessage(
-          `CodeAtlas skill added. Also add a 2-line pointer to ${mdTargets.join(" & ")}?`,
+          `TraceDeck skill added. Also add a 2-line pointer to ${mdTargets.join(" & ")}?`,
           "Yes, add pointer",
           "No thanks",
         );
@@ -402,11 +402,11 @@ export function activate(ctx: vscode.ExtensionContext) {
           }
         }
       } else {
-        void vscode.window.showInformationMessage("CodeAtlas skill added to .claude/skills and .agents/skills in this project.");
+        void vscode.window.showInformationMessage("TraceDeck skill added to .claude/skills and .agents/skills in this project.");
       }
     }),
 
-    vscode.commands.registerCommand("codeatlas.copySetupPrompt", async () => {
+    vscode.commands.registerCommand("tracedeck.copySetupPrompt", async () => {
       await vscode.env.clipboard.writeText(SETUP_PROMPT);
       void vscode.window.showInformationMessage("Setup prompt copied. Paste it into your AI chat.");
     }),
@@ -416,7 +416,7 @@ export function activate(ctx: vscode.ExtensionContext) {
       async provideCodeLenses(doc) {
         if (!consented()) {
           const r = new vscode.Range(0, 0, 0, 0);
-          return [new vscode.CodeLens(r, { title: "✨ CodeAtlas: enable for this workspace", command: "codeatlas.enable" })];
+          return [new vscode.CodeLens(r, { title: "✨ TraceDeck: enable for this workspace", command: "tracedeck.enable" })];
         }
         await ensureIndex();
         const rel = path.relative(root.fsPath, doc.uri.fsPath);
@@ -431,14 +431,14 @@ export function activate(ctx: vscode.ExtensionContext) {
             return [
               new vscode.CodeLens(range, {
                 title: `${dot} ${crit.level} · ${short} · ${callers} callers${hit.status === "stale" ? " · ⚠ stale" : ""}`,
-                command: "codeatlas.inspect",
+                command: "tracedeck.inspect",
                 arguments: [u.id],
               }),
             ];
           }
           return [
-            new vscode.CodeLens(range, { title: `✨ Ask my AI · ${dot} ${crit.level} · ${callers} callers`, command: "codeatlas.ask", arguments: [u.id] }),
-            new vscode.CodeLens(range, { title: `🔍 Graph`, command: "codeatlas.inspect", arguments: [u.id] }),
+            new vscode.CodeLens(range, { title: `✨ Ask my AI · ${dot} ${crit.level} · ${callers} callers`, command: "tracedeck.ask", arguments: [u.id] }),
+            new vscode.CodeLens(range, { title: `🔍 Graph`, command: "tracedeck.inspect", arguments: [u.id] }),
           ];
         });
       },
@@ -454,8 +454,8 @@ export function activate(ctx: vscode.ExtensionContext) {
     }),
   );
 
-  // AI-written cards land in .codeatlas/inbox
-  const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(root, ".codeatlas/inbox/*.json"));
+  // AI-written cards land in .tracedeck/inbox
+  const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(root, ".tracedeck/inbox/*.json"));
   const ingest = async () => {
     if (!consented()) return;
     await ensureIndex();
@@ -463,7 +463,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     const folderRes = ingestFolderInbox({ dir, units, store: folderStore });
     if (res.accepted.length || folderRes.accepted.length) notifyChange();
     const rejected = [...res.rejected, ...folderRes.rejected];
-    if (rejected.length) void vscode.window.showWarningMessage(`CodeAtlas: ${rejected.length} card(s) rejected, see .codeatlas/rejected (${rejected[0]!.error}).`);
+    if (rejected.length) void vscode.window.showWarningMessage(`TraceDeck: ${rejected.length} card(s) rejected, see .tracedeck/rejected (${rejected[0]!.error}).`);
   };
   watcher.onDidCreate(ingest); watcher.onDidChange(ingest);
   ctx.subscriptions.push(watcher);
@@ -480,7 +480,7 @@ function card(u: Unit, c: Card, stale: boolean, graph: Graph): vscode.MarkdownSt
   const md = new vscode.MarkdownString(undefined, true);
   md.isTrusted = true;
   const openArg = encodeURIComponent(JSON.stringify([u.id]));
-  md.appendMarkdown(`[Open Inspector & Graph](command:codeatlas.inspect?${openArg})\n\n`);
+  md.appendMarkdown(`[Open Inspector & Graph](command:tracedeck.inspect?${openArg})\n\n`);
   md.appendMarkdown(`**${c.summary}**${stale ? "  \n⚠ _code changed since this was written_" : ""}\n\n`);
   md.appendMarkdown(`**Criticality:** ${crit.level} (${crit.score}) — ${c.criticalityReason}\n\n`);
   md.appendMarkdown(`**Purpose:** ${c.purpose}\n\n**Problem solved:** ${c.problemSolved}\n\n`);

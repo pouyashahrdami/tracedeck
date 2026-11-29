@@ -6,7 +6,7 @@ import { buildFolderPrompt, buildGraph, createFolderStore, indexFile, ingestFold
 
 describe("folderCard", () => {
   it("stores, detects staleness on unit change, and ingests folder cards from inbox", async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "codeatlas-folder-"));
+    const dir = mkdtempSync(path.join(tmpdir(), "tracedeck-folder-"));
     try {
       const units = await indexFile({ path: "src/auth/login.ts", source: "export function login() { return 1; }", lang: "typescript" });
       const store = createFolderStore(dir);
@@ -35,7 +35,7 @@ describe("folderCard", () => {
       expect(stale?.status).toBe("stale");
 
       const prompt = buildFolderPrompt("src/auth", units, buildGraph(units), new Map());
-      expect(prompt.inboxFile).toBe(".codeatlas/inbox/folder-src_auth.json");
+      expect(prompt.inboxFile).toBe(".tracedeck/inbox/folder-src_auth.json");
       expect(prompt.prompt).toContain("src/auth/login.ts");
     } finally {
       rmSync(dir, { recursive: true, force: true });

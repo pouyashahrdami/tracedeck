@@ -28,7 +28,7 @@ function statusIcon(status: UnitStatus): vscode.ThemeIcon {
 }
 
 function inspectCommand(unitId: string): vscode.Command {
-  return { command: "codeatlas.inspect", title: "Inspect", arguments: [unitId] };
+  return { command: "tracedeck.inspect", title: "Inspect", arguments: [unitId] };
 }
 
 class SimpleNode extends vscode.TreeItem {

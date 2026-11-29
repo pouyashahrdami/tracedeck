@@ -89,8 +89,8 @@ export class InspectorController implements vscode.Disposable {
     }
     if (!this.panel) {
       this.panel = vscode.window.createWebviewPanel(
-        "codeatlas.inspector",
-        "CodeAtlas Inspector",
+        "tracedeck.inspector",
+        "TraceDeck Inspector",
         { viewColumn: vscode.ViewColumn.Beside, preserveFocus: false },
         { enableScripts: true, retainContextWhenHidden: true },
       );
@@ -165,7 +165,7 @@ export class InspectorController implements vscode.Disposable {
                   graph.calleesOf(sub.center.id),
                 );
                 await vscode.env.clipboard.writeText(md);
-                void vscode.window.setStatusBarMessage("CodeAtlas: Copied unit summary as Markdown", 2500);
+                void vscode.window.setStatusBarMessage("TraceDeck: Copied unit summary as Markdown", 2500);
               }
             }
             break;
@@ -194,7 +194,7 @@ export class InspectorController implements vscode.Disposable {
     const fileSub = this.graphMode === "file" ? buildFileGraph(sub.center.path, graph, this.depth) : undefined;
     const flow = this.graphMode === "flow" ? traceFlow(graph, this.currentUnitId, { direction: this.flowDirection }) : undefined;
     const hit = this.cb.getCard(sub.center);
-    this.panel.title = `CodeAtlas: ${sub.center.name}`;
+    this.panel.title = `TraceDeck: ${sub.center.name}`;
     this.panel.webview.html = renderHtml(sub, fileSub, flow, graph, hit, {
       canBack: this.cursor > 0,
       canForward: this.cursor < this.history.length - 1,

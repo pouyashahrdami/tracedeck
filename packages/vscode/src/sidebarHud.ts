@@ -176,10 +176,10 @@ export class SidebarHudProvider implements vscode.WebviewViewProvider {
     if (!this.deps.isConsented()) {
       return wrapHtml(`
         <div class="onboard">
-          <div class="onboard-title">CodeAtlas</div>
+          <div class="onboard-title">TraceDeck</div>
           <p class="muted">Index symbols locally and generate explanations with your own AI. Zero edits to source files.</p>
           <div class="actions">
-            <button class="btn primary" data-msg="enable">Enable CodeAtlas</button>
+            <button class="btn primary" data-msg="enable">Enable TraceDeck</button>
             <button class="btn" data-msg="installSkill">Install Skill</button>
           </div>
           <div class="row-between mt10">

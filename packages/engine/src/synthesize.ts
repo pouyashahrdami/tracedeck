@@ -57,7 +57,7 @@ export function buildFollowUpPrompt(
   const parts = [pack.text];
   if (card) {
     parts.push(
-      `Existing CodeAtlas card for ${unit.id}:\n${JSON.stringify(
+      `Existing TraceDeck card for ${unit.id}:\n${JSON.stringify(
         {
           summary: card.summary,
           purpose: card.purpose,

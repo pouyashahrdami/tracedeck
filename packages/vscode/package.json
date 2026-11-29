@@ -1,10 +1,40 @@
 {
-  "name": "codeatlas-vscode",
-  "displayName": "CodeAtlas",
-  "description": "Hover and CodeLens explanations of what each function does, why it exists, who uses it and how critical it is. Never written into your source.",
-  "version": "0.0.1",
-  "publisher": "codeatlas",
-  "private": true,
+  "name": "tracedeck-vscode",
+  "displayName": "TraceDeck",
+  "description": "Zero-API-key codebase intelligence: Hover, CodeLens, interactive call-graph & flow inspector, and BYO-AI explanations for TypeScript, JavaScript, Python, and SQL without touching source files.",
+  "version": "0.1.0",
+  "publisher": "pouyashahrdami",
+  "license": "MIT",
+  "homepage": "https://github.com/pouyashahrdami/tracedeck#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/pouyashahrdami/tracedeck.git"
+  },
+  "bugs": {
+    "url": "https://github.com/pouyashahrdami/tracedeck/issues"
+  },
+  "icon": "media/icon.png",
+  "categories": [
+    "Programming Languages",
+    "Visualization",
+    "Education"
+  ],
+  "keywords": [
+    "codebase",
+    "call-graph",
+    "architecture",
+    "ai",
+    "codelens",
+    "hover",
+    "typescript",
+    "python",
+    "sql"
+  ],
+  "galleryBanner": {
+    "color": "#0d1117",
+    "theme": "dark"
+  },
+  "qna": "marketplace",
   "engines": { "vscode": "^1.90.0" },
   "main": "./dist/extension.js",
   "activationEvents": [
@@ -14,66 +44,68 @@
     "onLanguage:sql",
     "onLanguage:typescriptreact",
     "onLanguage:javascriptreact",
-    "onView:codeatlas.hud",
-    "onView:codeatlas.explorer"
+    "onView:tracedeck.hud",
+    "onView:tracedeck.explorer"
   ],
   "contributes": {
     "configuration": {
-      "title": "CodeAtlas",
+      "title": "TraceDeck",
       "properties": {
-        "codeatlas.aiTarget": {
+        "tracedeck.aiTarget": {
           "type": "string",
           "default": "auto",
           "enum": ["auto", "claude", "codex", "antigravity", "cursor", "vscode-chat", "terminal", "clipboard"],
-          "description": "Which AI assistant CodeAtlas sends explanation and follow-up prompts to."
+          "description": "Which AI assistant TraceDeck sends explanation and follow-up prompts to."
         }
       }
     },
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "codeatlas",
-          "title": "CodeAtlas",
-          "icon": "media/codeatlas.svg"
+          "id": "tracedeck",
+          "title": "TraceDeck",
+          "icon": "media/tracedeck.svg"
         }
       ]
     },
     "views": {
-      "codeatlas": [
-        { "id": "codeatlas.hud", "name": "CodeAtlas", "type": "webview" },
-        { "id": "codeatlas.explorer", "name": "Codebase Explorer" }
+      "tracedeck": [
+        { "id": "tracedeck.hud", "name": "TraceDeck", "type": "webview" },
+        { "id": "tracedeck.explorer", "name": "Codebase Explorer" }
       ]
     },
     "commands": [
-      { "command": "codeatlas.enable", "title": "CodeAtlas: Enable for this workspace" },
-      { "command": "codeatlas.inspect", "title": "CodeAtlas: Open Inspector & Graph" },
-      { "command": "codeatlas.ask", "title": "CodeAtlas: Ask AI to explain this function", "icon": "$(sparkle)" },
-      { "command": "codeatlas.explainFile", "title": "CodeAtlas: Ask AI to explain file", "icon": "$(sparkle)" },
-      { "command": "codeatlas.explainFolder", "title": "CodeAtlas: Ask AI to explain folder", "icon": "$(sparkle)" },
-      { "command": "codeatlas.explainTopHubs", "title": "CodeAtlas: Explain top hubs", "icon": "$(sparkle)" },
-      { "command": "codeatlas.openChat", "title": "CodeAtlas: Open prompt in AI chat" },
-      { "command": "codeatlas.pickAiTarget", "title": "CodeAtlas: Select AI Target" },
-      { "command": "codeatlas.filterExplorer", "title": "CodeAtlas: Filter Explorer", "icon": "$(filter)" },
-      { "command": "codeatlas.refreshSidebar", "title": "CodeAtlas: Refresh", "icon": "$(refresh)" },
-      { "command": "codeatlas.paste", "title": "CodeAtlas: Paste AI result" },
-      { "command": "codeatlas.installSkill", "title": "CodeAtlas: Set up AI skill in this project" },
-      { "command": "codeatlas.copySetupPrompt", "title": "CodeAtlas: Copy skill setup prompt" }
+      { "command": "tracedeck.enable", "title": "TraceDeck: Enable for this workspace" },
+      { "command": "tracedeck.inspect", "title": "TraceDeck: Open Inspector & Graph" },
+      { "command": "tracedeck.ask", "title": "TraceDeck: Ask AI to explain this function", "icon": "$(sparkle)" },
+      { "command": "tracedeck.explainFile", "title": "TraceDeck: Ask AI to explain file", "icon": "$(sparkle)" },
+      { "command": "tracedeck.explainFolder", "title": "TraceDeck: Ask AI to explain folder", "icon": "$(sparkle)" },
+      { "command": "tracedeck.explainTopHubs", "title": "TraceDeck: Explain top hubs", "icon": "$(sparkle)" },
+      { "command": "tracedeck.openChat", "title": "TraceDeck: Open prompt in AI chat" },
+      { "command": "tracedeck.pickAiTarget", "title": "TraceDeck: Select AI Target" },
+      { "command": "tracedeck.filterExplorer", "title": "TraceDeck: Filter Explorer", "icon": "$(filter)" },
+      { "command": "tracedeck.refreshSidebar", "title": "TraceDeck: Refresh", "icon": "$(refresh)" },
+      { "command": "tracedeck.paste", "title": "TraceDeck: Paste AI result" },
+      { "command": "tracedeck.installSkill", "title": "TraceDeck: Set up AI skill in this project" },
+      { "command": "tracedeck.copySetupPrompt", "title": "TraceDeck: Copy skill setup prompt" }
     ],
     "menus": {
       "view/title": [
-        { "command": "codeatlas.filterExplorer", "when": "view == codeatlas.explorer", "group": "navigation" },
-        { "command": "codeatlas.refreshSidebar", "when": "view == codeatlas.explorer", "group": "navigation" }
+        { "command": "tracedeck.filterExplorer", "when": "view == tracedeck.explorer", "group": "navigation" },
+        { "command": "tracedeck.refreshSidebar", "when": "view == tracedeck.explorer", "group": "navigation" }
       ],
       "view/item/context": [
-        { "command": "codeatlas.ask", "when": "view == codeatlas.explorer && viewItem == unit", "group": "inline" },
-        { "command": "codeatlas.explainFile", "when": "view == codeatlas.explorer && viewItem == file", "group": "inline" },
-        { "command": "codeatlas.explainFolder", "when": "view == codeatlas.explorer && viewItem == folder", "group": "inline" }
+        { "command": "tracedeck.ask", "when": "view == tracedeck.explorer && viewItem == unit", "group": "inline" },
+        { "command": "tracedeck.explainFile", "when": "view == tracedeck.explorer && viewItem == file", "group": "inline" },
+        { "command": "tracedeck.explainFolder", "when": "view == tracedeck.explorer && viewItem == folder", "group": "inline" }
       ]
     }
   },
   "scripts": {
+    "vscode:prepublish": "npm run typecheck && npm run build",
     "typecheck": "tsc -p . --noEmit",
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "package": "npx @vscode/vsce package --no-dependencies"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

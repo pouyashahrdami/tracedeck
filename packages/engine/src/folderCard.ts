@@ -166,7 +166,7 @@ export function buildFolderPrompt(
     return `- ${f}: ${unitDesc || "(no units)"}`;
   });
 
-  const inboxFile = `.codeatlas/inbox/folder-${folderKey(folderPath)}.json`;
+  const inboxFile = `.tracedeck/inbox/folder-${folderKey(folderPath)}.json`;
   const prompt = [
     `Summarize the architectural role of folder \`${folderPath}\` for a developer learning this codebase.`,
     ``,

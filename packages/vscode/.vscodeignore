@@ -1,0 +1,11 @@
+.vscode/**
+.gitignore
+.tracedeck/**
+src/**
+test/**
+tsconfig.json
+build.mjs
+node_modules/**
+**/*.ts
+**/*.map
+*.vsix

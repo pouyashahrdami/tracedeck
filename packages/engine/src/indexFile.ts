@@ -7,9 +7,9 @@ type Language = Parser.Language;
 import type { Lang, Unit } from "./types.js";
 import { indexSql } from "./indexSql.js";
 
-/** Set CODEATLAS_WASM_DIR (bundled hosts) to a folder holding tree-sitter.wasm and the grammar wasm files. */
+/** Set TRACEDECK_WASM_DIR (bundled hosts) to a folder holding tree-sitter.wasm and the grammar wasm files. */
 function wasmDir(): string {
-  if (process.env.CODEATLAS_WASM_DIR) return process.env.CODEATLAS_WASM_DIR;
+  if (process.env.TRACEDECK_WASM_DIR) return process.env.TRACEDECK_WASM_DIR;
   const require = createRequire(import.meta.url);
   return path.join(path.dirname(require.resolve("tree-sitter-wasms/package.json")), "out");
 }
@@ -24,8 +24,8 @@ let initPromise: Promise<void> | undefined;
 const languages = new Map<Exclude<Lang, "sql">, Promise<Language>>();
 
 function loadLanguage(lang: Exclude<Lang, "sql">): Promise<Language> {
-  initPromise ??= process.env.CODEATLAS_WASM_DIR
-    ? Parser.init({ locateFile: (f: string) => path.join(process.env.CODEATLAS_WASM_DIR!, f) })
+  initPromise ??= process.env.TRACEDECK_WASM_DIR
+    ? Parser.init({ locateFile: (f: string) => path.join(process.env.TRACEDECK_WASM_DIR!, f) })
     : Parser.init();
   let p = languages.get(lang);
   if (!p) {

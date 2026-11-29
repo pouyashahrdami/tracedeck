@@ -34,15 +34,15 @@ describe("parseCard", () => {
 
 describe("buildPrompt", () => {
   it("contains the schema, the context, the allowed ids and the exact output path", () => {
-    const p = buildPrompt(unit, pack, { outPath: ".codeatlas/inbox/abc.json" });
+    const p = buildPrompt(unit, pack, { outPath: ".tracedeck/inbox/abc.json" });
     const all = p.system + p.user;
     expect(all).toContain("criticalityReason");
     expect(p.user).toContain("## Unit pay.ts#pay");
     expect(p.user).toContain("charge.ts#charge");
-    expect(p.user).toContain(".codeatlas/inbox/abc.json");
+    expect(p.user).toContain(".tracedeck/inbox/abc.json");
   });
   it("asks for a plain JSON reply when there is no output path", () => {
-    expect(buildPrompt(unit, pack).user).not.toContain(".codeatlas/inbox");
+    expect(buildPrompt(unit, pack).user).not.toContain(".tracedeck/inbox");
   });
 });
 

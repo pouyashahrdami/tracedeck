@@ -5,7 +5,7 @@ export type { AiTarget, ResolvedAiTarget };
 export { AI_TARGET_LABELS, resolveAiTarget };
 
 export function getConfiguredAiTarget(): AiTarget {
-  const val = vscode.workspace.getConfiguration("codeatlas").get<string>("aiTarget", "auto");
+  const val = vscode.workspace.getConfiguration("tracedeck").get<string>("aiTarget", "auto");
   return (val in AI_TARGET_LABELS ? val : "auto") as AiTarget;
 }
 
@@ -70,11 +70,11 @@ export async function pickAiTarget(): Promise<AiTarget | undefined> {
     }),
   );
   const picked = await vscode.window.showQuickPick(items, {
-    placeHolder: "Choose which AI assistant CodeAtlas sends prompts to",
+    placeHolder: "Choose which AI assistant TraceDeck sends prompts to",
   });
   if (!picked) return undefined;
   await vscode.workspace
-    .getConfiguration("codeatlas")
+    .getConfiguration("tracedeck")
     .update("aiTarget", picked.target, vscode.ConfigurationTarget.Workspace);
   return picked.target;
 }

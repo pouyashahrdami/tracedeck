@@ -1,2 +1,4 @@
 node_modules
+.tracedeck
 .codeatlas
+*.vsix
