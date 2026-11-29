@@ -2,6 +2,17 @@
 
 TraceDeck is a codebase intelligence engine and VS Code extension that indexes TypeScript, JavaScript, Python, and SQL codebases into an interactive call graph, surfaces side-effect and criticality signals, and pairs with your existing AI assistant (**zero API keys required**) without ever modifying source files.
 
+## Screenshots
+
+### Interactive Inspector & Call Graph
+![TraceDeck Inspector & Call Graph](packages/vscode/media/screenshots/inspector-graph.png)
+
+### Execution Flow Trace
+![TraceDeck Flow Trace](packages/vscode/media/screenshots/flow-trace.png)
+
+### Sidebar HUD
+![TraceDeck Sidebar HUD](packages/vscode/media/screenshots/sidebar-hud.png)
+
 ## Packages
 
 - [`packages/engine`](packages/engine): Tree-sitter & static indexer, call graph, flow tracing, criticality & effect signals, folder summaries, and `.tracedeck/` card store.

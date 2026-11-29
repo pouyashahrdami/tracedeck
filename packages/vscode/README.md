@@ -8,6 +8,19 @@ All explanations are stored as structured JSON cards inside `.tracedeck/` in you
 
 ---
 
+## Screenshots
+
+### Interactive Inspector & Call Graph
+![TraceDeck Inspector & Call Graph](media/screenshots/inspector-graph.png)
+
+### Execution Flow Trace
+![TraceDeck Flow Trace](media/screenshots/flow-trace.png)
+
+### Sidebar HUD
+![TraceDeck Sidebar HUD](media/screenshots/sidebar-hud.png)
+
+---
+
 ## Features
 
 - **Zero-API-Key BYO-AI Workflow**: Route explanation prompts directly to your preferred AI tool (`claude`, `codex`, `antigravity`, `cursor`, `vscode-chat`, `terminal`, or `clipboard`). The agent writes a structured JSON card to `.tracedeck/inbox/` and TraceDeck ingests it automatically.
