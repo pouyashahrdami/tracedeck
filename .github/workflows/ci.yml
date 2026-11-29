@@ -40,3 +40,31 @@ jobs:
         with:
           name: tracedeck-vsix
           path: packages/vscode/*.vsix
+
+  release:
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: tracedeck-vsix
+          path: dist-vsix
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist-vsix/*.vsix
+          generate_release_notes: true
+
+      - name: Publish to VS Code Marketplace
+        if: env.VSCE_PAT != ''
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          cd packages/vscode
+          npx --yes @vscode/vsce publish --no-dependencies -p "$VSCE_PAT" --packagePath ../../dist-vsix/*.vsix
