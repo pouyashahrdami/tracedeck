@@ -1,0 +1,20 @@
+export type Lang = "typescript" | "javascript" | "python";
+
+export interface Unit {
+  /** Stable id: `<path>#<qualifiedName>` */
+  id: string;
+  name: string;
+  qualifiedName: string;
+  kind: "function" | "method" | "class";
+  path: string;
+  /** 0-based inclusive line range */
+  startLine: number;
+  endLine: number;
+  /** Hash of the whitespace-normalized body */
+  bodyHash: string;
+  exported: boolean;
+  /** Names called from within the body (unresolved, by identifier) */
+  calls: string[];
+  /** Raw source text of the unit */
+  body: string;
+}
