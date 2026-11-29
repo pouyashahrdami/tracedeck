@@ -2,14 +2,16 @@ import * as vscode from "vscode";
 import path from "node:path";
 import { readFileSync, existsSync } from "node:fs";
 import {
-  indexFile, buildGraph, computeSignals, scoreCriticality, packContext, buildPrompt, buildFollowUpPrompt,
+  indexFile, buildGraph, rankHubs, computeSignals, scoreCriticality, packContext, buildPrompt, buildFollowUpPrompt,
   parseCard, ingestInbox, unitKey, createCardStore,
   type Unit, type Lang, type Graph, type Card, type CardStore,
 } from "../../engine/src/index.ts";
 import { SKILL_MD, SETUP_PROMPT, AGENT_POINTER_MARKER, AGENT_POINTER_SNIPPET } from "./skill.ts";
 import { InspectorController, truncate } from "./inspector.ts";
 import { AI_TARGET_LABELS, dispatchPromptToAi, getConfiguredAiTarget, pickAiTarget } from "./aiRouter.ts";
-import { FileNode, SidebarController, UnitNode, type ExplorerFilter } from "./sidebar.ts";
+import { ExplorerProvider, FileNode, UnitNode, type ExplorerFilter } from "./sidebar.ts";
+import { findUnitAtCursor } from "./sidebarCore.ts";
+import { SidebarHudProvider } from "./sidebarHud.ts";
 
 const LANG: Record<string, Lang> = {
   typescript: "typescript", typescriptreact: "typescript",
@@ -36,7 +38,7 @@ export function activate(ctx: vscode.ExtensionContext) {
 
   function recordTrail(u: Unit) {
     trailIds = [u.id, ...trailIds.filter((id) => id !== u.id)].slice(0, 20);
-    sidebar.trail.refresh();
+    hud.refresh();
   }
 
   async function revealUnit(u: Unit) {
@@ -45,16 +47,18 @@ export function activate(ctx: vscode.ExtensionContext) {
     await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.One, preserveFocus: true, selection: range });
   }
 
+  function jumpToUnit(u: Unit) {
+    recordTrail(u);
+    void revealUnit(u);
+  }
+
   let lastPrompt = "";
   const inspector = new InspectorController({
     getGraph: () => graph,
     getCard: (u) => store.get(u),
     onAsk: (id) => void vscode.commands.executeCommand("codeatlas.ask", id),
     onPaste: (id) => void vscode.commands.executeCommand("codeatlas.paste", id),
-    onJump: (u) => {
-      recordTrail(u);
-      void revealUnit(u);
-    },
+    onJump: jumpToUnit,
     onFollowUp: async (id, question) => {
       const u = units.find((x) => x.id === id);
       if (!u) return;
@@ -66,16 +70,56 @@ export function activate(ctx: vscode.ExtensionContext) {
   });
   ctx.subscriptions.push(inspector);
 
-  const sidebar = new SidebarController({
-    getUnits: () => units.filter((u) => u.kind !== "class"),
-    getGraph: () => graph,
-    getStatus: (u) => {
-      const hit = store.get(u);
-      if (!hit) return { status: "unexplained" };
-      return { status: hit.status === "stale" ? "stale" : "explained", summary: hit.card.summary };
-    },
-    getTrail: () => trailIds.map((id) => units.find((u) => u.id === id)).filter((u): u is Unit => !!u),
+  const consented = () => ctx.workspaceState.get<boolean>(CONSENT_KEY) === true;
+
+  const getUnitStatus = (u: Unit) => {
+    const hit = store.get(u);
+    if (!hit) return { status: "unexplained" as const };
+    return { status: hit.status === "stale" ? ("stale" as const) : ("explained" as const), summary: hit.card.summary };
+  };
+
+  const nonClassUnits = () => units.filter((u) => u.kind !== "class");
+
+  const explorer = new ExplorerProvider({
+    getUnits: nonClassUnits,
+    getStatus: getUnitStatus,
   });
+
+  const applyFilter = (f: ExplorerFilter) => {
+    explorer.setFilter(f);
+    hud.refresh();
+  };
+
+  const getActiveContext = () => {
+    const ed = vscode.window.activeTextEditor;
+    if (!ed) return {};
+    const rel = path.relative(root.fsPath, ed.document.uri.fsPath);
+    const unit = findUnitAtCursor(units, rel, ed.selection.active.line);
+    return { filePath: rel, unit };
+  };
+
+  const hud = new SidebarHudProvider({
+    isConsented: consented,
+    getUnits: nonClassUnits,
+    getGraph: () => graph,
+    getCard: (u) => store.get(u),
+    getStatus: getUnitStatus,
+    getTrail: () => trailIds.map((id) => units.find((u) => u.id === id)).filter((u): u is Unit => !!u),
+    getFilter: () => explorer.getFilter(),
+    getActiveContext,
+    onEnable: () => void vscode.commands.executeCommand("codeatlas.enable"),
+    onInstallSkill: () => void vscode.commands.executeCommand("codeatlas.installSkill"),
+    onPickAiTarget: () => void vscode.commands.executeCommand("codeatlas.pickAiTarget"),
+    onSetFilter: applyFilter,
+    onAsk: (id) => void vscode.commands.executeCommand("codeatlas.ask", id),
+    onInspect: (id) => void vscode.commands.executeCommand("codeatlas.inspect", id),
+    onJump: jumpToUnit,
+    onExplainFile: (filePath) => void vscode.commands.executeCommand("codeatlas.explainFile", filePath),
+    onExplainTopHubs: () => void vscode.commands.executeCommand("codeatlas.explainTopHubs"),
+  });
+
+  const explorerView = vscode.window.createTreeView("codeatlas.explorer", { treeDataProvider: explorer });
+  explorer.attachView(explorerView);
 
   const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
   statusBar.command = "codeatlas.pickAiTarget";
@@ -87,15 +131,30 @@ export function activate(ctx: vscode.ExtensionContext) {
   };
   updateStatusBar();
 
+  let cursorTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastActiveKey = "";
+  const scheduleHudRefresh = () => {
+    if (cursorTimer) clearTimeout(cursorTimer);
+    cursorTimer = setTimeout(() => {
+      const active = getActiveContext();
+      const nextKey = `${active.filePath ?? ""}|${active.unit?.id ?? ""}`;
+      if (nextKey === lastActiveKey) return;
+      lastActiveKey = nextKey;
+      hud.refresh();
+    }, 120);
+  };
+
   ctx.subscriptions.push(
     statusBar,
-    vscode.window.registerTreeDataProvider("codeatlas.startHere", sidebar.startHere),
-    vscode.window.registerTreeDataProvider("codeatlas.explorer", sidebar.explorer),
-    vscode.window.registerTreeDataProvider("codeatlas.trail", sidebar.trail),
+    explorerView,
+    { dispose: () => { if (cursorTimer) clearTimeout(cursorTimer); } },
+    vscode.window.registerWebviewViewProvider("codeatlas.hud", hud),
+    vscode.window.onDidChangeActiveTextEditor(scheduleHudRefresh),
+    vscode.window.onDidChangeTextEditorSelection(scheduleHudRefresh),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("codeatlas.aiTarget")) {
         updateStatusBar();
-        sidebar.startHere.refresh();
+        hud.refresh();
         inspector.refresh();
       }
     }),
@@ -104,10 +163,9 @@ export function activate(ctx: vscode.ExtensionContext) {
   const notifyChange = () => {
     changed.fire();
     inspector.refresh();
-    sidebar.refresh();
+    explorer.refresh();
+    hud.refresh();
   };
-
-  const consented = () => ctx.workspaceState.get<boolean>(CONSENT_KEY) === true;
 
   async function reindex() {
     const files = (await vscode.workspace.findFiles("**/*.{ts,tsx,js,jsx,mjs,py}", IGNORE, MAX_FILES))
@@ -139,6 +197,7 @@ export function activate(ctx: vscode.ExtensionContext) {
       { modal: true }, "Enable for this workspace");
     if (!pick) return false;
     await ctx.workspaceState.update(CONSENT_KEY, true);
+    hud.refresh();
     void ensureIndex();
     return true;
   }
@@ -149,17 +208,24 @@ export function activate(ctx: vscode.ExtensionContext) {
     return { ...buildPrompt(unit, pack, { outPath }), outPath };
   }
 
+  async function dispatchBatchPrompt(pending: Unit[], heading: string) {
+    if (pending.length === 0) return;
+    const blocks = pending.map((u) => {
+      const p = promptFor(u);
+      return `### ${u.id} -> ${p.outPath}\n${p.user}`;
+    });
+    lastPrompt = `${promptFor(pending[0]!).system}\n\n${heading}\n\n${blocks.join("\n\n---\n\n")}`;
+    await dispatchPromptToAi(lastPrompt);
+  }
+
   async function pickUnit(arg?: string | UnitNode): Promise<Unit | undefined> {
     await ensureIndex();
     if (arg instanceof UnitNode) return arg.unit;
     if (typeof arg === "string") return units.find((u) => u.id === arg);
     const ed = vscode.window.activeTextEditor;
     if (!ed) return undefined;
-    const line = ed.selection.active.line;
     const rel = path.relative(root!.fsPath, ed.document.uri.fsPath);
-    return units
-      .filter((u) => u.id.startsWith(rel + "#") && u.kind !== "class" && u.startLine <= line && line <= u.endLine)
-      .sort((a, b) => b.startLine - a.startLine)[0];
+    return findUnitAtCursor(units, rel, ed.selection.active.line);
   }
 
   ctx.subscriptions.push(
@@ -183,26 +249,36 @@ export function activate(ctx: vscode.ExtensionContext) {
       await dispatchPromptToAi(lastPrompt, p.outPath);
     }),
 
-    vscode.commands.registerCommand("codeatlas.explainFile", async (node?: FileNode) => {
+    vscode.commands.registerCommand("codeatlas.explainFile", async (node?: FileNode | string) => {
       if (!(await enable())) return;
       await ensureIndex();
       const targetPath =
         node instanceof FileNode
           ? node.group.path
-          : vscode.window.activeTextEditor
-            ? path.relative(root.fsPath, vscode.window.activeTextEditor.document.uri.fsPath)
-            : undefined;
+          : typeof node === "string"
+            ? node
+            : vscode.window.activeTextEditor
+              ? path.relative(root.fsPath, vscode.window.activeTextEditor.document.uri.fsPath)
+              : undefined;
       if (!targetPath) return;
       const pending = units.filter((u) => u.path === targetPath && u.kind !== "class" && store.get(u)?.status !== "fresh");
       if (pending.length === 0) {
         return void vscode.window.showInformationMessage(`CodeAtlas: all functions in ${path.basename(targetPath)} already have fresh cards.`);
       }
-      const blocks = pending.map((u) => {
-        const p = promptFor(u);
-        return `### ${u.id} -> ${p.outPath}\n${p.user}`;
-      });
-      lastPrompt = `${promptFor(pending[0]).system}\n\nExplain each of these ${pending.length} functions in ${targetPath}, writing one JSON card per path:\n\n${blocks.join("\n\n---\n\n")}`;
-      await dispatchPromptToAi(lastPrompt);
+      await dispatchBatchPrompt(pending, `Explain each of these ${pending.length} functions in ${targetPath}, writing one JSON card per path:`);
+    }),
+
+    vscode.commands.registerCommand("codeatlas.explainTopHubs", async () => {
+      if (!(await enable())) return;
+      await ensureIndex();
+      const pending = rankHubs(graph, 12)
+        .map((h) => h.unit)
+        .filter((u) => store.get(u)?.status !== "fresh")
+        .slice(0, 5);
+      if (pending.length === 0) {
+        return void vscode.window.showInformationMessage("CodeAtlas: all top hubs already have fresh cards.");
+      }
+      await dispatchBatchPrompt(pending, `Explain each of these ${pending.length} architectural hub functions, writing one JSON card per path:`);
     }),
 
     vscode.commands.registerCommand("codeatlas.openChat", async () => {
@@ -215,7 +291,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     }),
 
     vscode.commands.registerCommand("codeatlas.filterExplorer", async () => {
-      const current = sidebar.explorer.getFilter();
+      const current = explorer.getFilter();
       const items: Array<vscode.QuickPickItem & { filter: ExplorerFilter }> = [
         { label: "All units", description: current === "all" ? "Current" : undefined, filter: "all" },
         { label: "Explained", description: current === "explained" ? "Current" : undefined, filter: "explained" },
@@ -223,7 +299,7 @@ export function activate(ctx: vscode.ExtensionContext) {
         { label: "Unexplained", description: current === "unexplained" ? "Current" : undefined, filter: "unexplained" },
       ];
       const pick = await vscode.window.showQuickPick(items, { placeHolder: "Filter Codebase Explorer" });
-      if (pick) sidebar.explorer.setFilter(pick.filter);
+      if (pick) applyFilter(pick.filter);
     }),
 
     vscode.commands.registerCommand("codeatlas.refreshSidebar", async () => {

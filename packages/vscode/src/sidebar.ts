@@ -1,12 +1,13 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { rankHubs, type Graph, type Unit } from "../../engine/src/index.js";
-import { AI_TARGET_LABELS, getConfiguredAiTarget } from "./aiRouter.js";
+import type { Unit } from "../../engine/src/index.js";
 import {
-  computeCoverage,
+  buildFolderTree,
   groupUnitsByFile,
   type ExplorerFilter,
   type FileGroup,
+  type FolderTreeItem,
+  type TreeEntry,
   type UnitEntry,
   type UnitStatus,
   type UnitStatusInfo,
@@ -16,9 +17,7 @@ export type { ExplorerFilter, FileGroup, UnitEntry, UnitStatus, UnitStatusInfo }
 
 export interface SidebarDeps {
   getUnits(): Unit[];
-  getGraph(): Graph;
   getStatus(unit: Unit): UnitStatusInfo;
-  getTrail(): Unit[];
 }
 
 function statusIcon(status: UnitStatus): vscode.ThemeIcon {
@@ -32,25 +31,28 @@ function inspectCommand(unitId: string): vscode.Command {
 }
 
 class SimpleNode extends vscode.TreeItem {
-  constructor(
-    label: string,
-    description?: string,
-    icon?: vscode.ThemeIcon,
-    command?: vscode.Command,
-  ) {
+  constructor(label: string, icon?: vscode.ThemeIcon) {
     super(label, vscode.TreeItemCollapsibleState.None);
-    this.description = description;
     this.iconPath = icon;
-    this.command = command;
+  }
+}
+
+export class FolderNode extends vscode.TreeItem {
+  constructor(public readonly folder: FolderTreeItem) {
+    super(folder.name, vscode.TreeItemCollapsibleState.Collapsed);
+    const staleTag = folder.stale > 0 ? ` · ${folder.stale} stale` : "";
+    this.description = `${folder.explained}/${folder.total}${staleTag}`;
+    this.tooltip = folder.path;
+    this.iconPath = vscode.ThemeIcon.Folder;
+    this.contextValue = "folder";
   }
 }
 
 export class FileNode extends vscode.TreeItem {
   constructor(public readonly group: FileGroup) {
     super(path.basename(group.path), vscode.TreeItemCollapsibleState.Collapsed);
-    const dir = path.dirname(group.path);
     const staleTag = group.stale > 0 ? ` · ${group.stale} stale` : "";
-    this.description = `${group.explained}/${group.total} explained${staleTag}${dir !== "." ? ` · ${dir}` : ""}`;
+    this.description = `${group.explained}/${group.total}${staleTag}`;
     this.tooltip = group.path;
     this.iconPath = vscode.ThemeIcon.File;
     this.resourceUri = vscode.Uri.file(group.path);
@@ -61,10 +63,10 @@ export class FileNode extends vscode.TreeItem {
 export class UnitNode extends vscode.TreeItem {
   public readonly unit: Unit;
 
-  constructor(entry: UnitEntry, extraDescription?: string) {
+  constructor(entry: UnitEntry) {
     super(entry.unit.name, vscode.TreeItemCollapsibleState.None);
     this.unit = entry.unit;
-    this.description = extraDescription ?? entry.summary ?? "Unexplained";
+    this.description = entry.summary ?? "Unexplained";
     this.tooltip = `${entry.unit.qualifiedName} (${entry.unit.path}:${entry.unit.startLine + 1})\n${entry.summary ?? "Click to inspect or ask AI"}`;
     this.iconPath = statusIcon(entry.status);
     this.command = inspectCommand(entry.unit.id);
@@ -72,11 +74,22 @@ export class UnitNode extends vscode.TreeItem {
   }
 }
 
-abstract class BaseTreeProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
-  protected readonly emitter = new vscode.EventEmitter<void>();
-  readonly onDidChangeTreeData = this.emitter.event;
+function toTreeNode(entry: TreeEntry): vscode.TreeItem {
+  return entry.kind === "folder" ? new FolderNode(entry) : new FileNode(entry.group);
+}
 
-  constructor(protected readonly deps: SidebarDeps) {}
+export class ExplorerProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
+  private readonly emitter = new vscode.EventEmitter<void>();
+  readonly onDidChangeTreeData = this.emitter.event;
+  private filter: ExplorerFilter = "all";
+  private view: vscode.TreeView<vscode.TreeItem> | undefined;
+
+  constructor(private readonly deps: SidebarDeps) {}
+
+  attachView(view: vscode.TreeView<vscode.TreeItem>): void {
+    this.view = view;
+    this.syncViewDescription();
+  }
 
   refresh(): void {
     this.emitter.fire();
@@ -86,67 +99,25 @@ abstract class BaseTreeProvider implements vscode.TreeDataProvider<vscode.TreeIt
     return element;
   }
 
-  abstract getChildren(element?: vscode.TreeItem): vscode.TreeItem[];
-}
-
-export class StartHereProvider extends BaseTreeProvider {
-  getChildren(): vscode.TreeItem[] {
-    const units = this.deps.getUnits();
-    const cov = computeCoverage(units, (u) => this.deps.getStatus(u));
-    const aiLabel = AI_TARGET_LABELS[getConfiguredAiTarget()];
-
-    const items: vscode.TreeItem[] = [
-      new SimpleNode(
-        `Coverage: ${cov.explained}/${cov.total} (${cov.percent}%)`,
-        cov.stale > 0 ? `${cov.stale} stale` : undefined,
-        new vscode.ThemeIcon("pie-chart"),
-      ),
-      new SimpleNode(
-        `AI Target: ${aiLabel}`,
-        "Change",
-        new vscode.ThemeIcon("sparkle"),
-        { command: "codeatlas.pickAiTarget", title: "Select AI Target" },
-      ),
-    ];
-
-    const hubs = rankHubs(this.deps.getGraph(), 12);
-    if (hubs.length === 0) {
-      items.push(
-        new SimpleNode(
-          units.length === 0 ? "Open a TS/JS/Python file to index" : "No cross-unit call hubs yet",
-          undefined,
-          new vscode.ThemeIcon("info"),
-        ),
-      );
-      return items;
-    }
-
-    for (const hub of hubs) {
-      const info = this.deps.getStatus(hub.unit);
-      items.push(
-        new UnitNode(
-          { unit: hub.unit, status: info.status, summary: info.summary },
-          `${hub.callers} in · ${hub.callees} out · ${path.basename(hub.unit.path)}`,
-        ),
-      );
-    }
-    return items;
-  }
-}
-
-export class ExplorerProvider extends BaseTreeProvider {
-  private filter: ExplorerFilter = "all";
-
   getFilter(): ExplorerFilter {
     return this.filter;
   }
 
   setFilter(filter: ExplorerFilter): void {
     this.filter = filter;
+    this.syncViewDescription();
     this.emitter.fire();
   }
 
+  private syncViewDescription(): void {
+    if (!this.view) return;
+    this.view.description = this.filter === "all" ? undefined : `Filter: ${this.filter}`;
+  }
+
   getChildren(element?: vscode.TreeItem): vscode.TreeItem[] {
+    if (element instanceof FolderNode) {
+      return element.folder.children.map(toTreeNode);
+    }
     if (element instanceof FileNode) {
       return element.group.units.map((entry) => new UnitNode(entry));
     }
@@ -159,45 +130,10 @@ export class ExplorerProvider extends BaseTreeProvider {
       return [
         new SimpleNode(
           this.filter === "all" ? "No indexed files yet" : `No ${this.filter} units`,
-          undefined,
           new vscode.ThemeIcon("info"),
         ),
       ];
     }
-    return groups.map((g) => new FileNode(g));
-  }
-}
-
-export class StudyTrailProvider extends BaseTreeProvider {
-  getChildren(): vscode.TreeItem[] {
-    const trail = this.deps.getTrail();
-    if (trail.length === 0) {
-      return [new SimpleNode("Inspect a function to start your trail", undefined, new vscode.ThemeIcon("history"))];
-    }
-    return trail.map((unit) => {
-      const info = this.deps.getStatus(unit);
-      return new UnitNode(
-        { unit, status: info.status, summary: info.summary },
-        `${path.basename(unit.path)}:${unit.startLine + 1}`,
-      );
-    });
-  }
-}
-
-export class SidebarController {
-  readonly startHere: StartHereProvider;
-  readonly explorer: ExplorerProvider;
-  readonly trail: StudyTrailProvider;
-
-  constructor(deps: SidebarDeps) {
-    this.startHere = new StartHereProvider(deps);
-    this.explorer = new ExplorerProvider(deps);
-    this.trail = new StudyTrailProvider(deps);
-  }
-
-  refresh(): void {
-    this.startHere.refresh();
-    this.explorer.refresh();
-    this.trail.refresh();
+    return buildFolderTree(groups).map(toTreeNode);
   }
 }
