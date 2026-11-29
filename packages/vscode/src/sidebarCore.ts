@@ -1,4 +1,10 @@
-import type { Unit } from "../../engine/src/index.js";
+import {
+  computeSignals,
+  scoreCriticality,
+  type Card,
+  type Graph,
+  type Unit,
+} from "../../engine/src/index.js";
 
 export type UnitStatus = "explained" | "stale" | "unexplained";
 export type ExplorerFilter = "all" | UnitStatus;
@@ -167,4 +173,119 @@ export function findUnitAtCursor(
   return units
     .filter((u) => u.path === relPath && u.kind !== "class" && u.startLine <= line && line <= u.endLine)
     .sort((a, b) => b.startLine - a.startLine || (a.endLine - a.startLine) - (b.endLine - b.startLine))[0];
+}
+
+export interface SearchHit {
+  unit: Unit;
+  status: UnitStatus;
+  summary?: string;
+  critLevel: "HIGH" | "MEDIUM" | "LOW";
+  critScore: number;
+  callers: number;
+  callees: number;
+  effects: string[];
+}
+
+export function searchUnits(
+  units: readonly Unit[],
+  query: string,
+  getStatus: (u: Unit) => UnitStatusInfo,
+  graph: Graph,
+  getEffects?: (u: Unit) => string[],
+  limit = 30,
+): SearchHit[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const tokens = q.split(/\s+/).filter(Boolean);
+  const scored: { hit: SearchHit; rank: number }[] = [];
+
+  for (const unit of units) {
+    if (unit.kind === "class") continue;
+    const info = getStatus(unit);
+    const effects = getEffects ? getEffects(unit) : [];
+    const nameLow = unit.name.toLowerCase();
+    const qualLow = unit.qualifiedName.toLowerCase();
+    const pathLow = unit.path.toLowerCase();
+    const sumLow = (info.summary ?? "").toLowerCase();
+    const effLow = effects.join(" ").toLowerCase();
+
+    const hay = `${nameLow} ${qualLow} ${pathLow} ${sumLow} ${effLow}`;
+    if (!tokens.every((t) => hay.includes(t))) continue;
+
+    let rank = 0;
+    if (nameLow === q) rank += 120;
+    else if (nameLow.startsWith(q)) rank += 80;
+    else if (nameLow.includes(q)) rank += 50;
+    if (qualLow.includes(q)) rank += 30;
+    if (pathLow.includes(q)) rank += 20;
+    if (effLow.includes(q)) rank += 15;
+    if (sumLow.includes(q)) rank += 10;
+
+    const { level, score } = scoreCriticality(computeSignals(unit, graph));
+    rank += Math.round(score * 0.25);
+
+    scored.push({
+      rank,
+      hit: {
+        unit,
+        status: info.status,
+        summary: info.summary,
+        critLevel: level,
+        critScore: score,
+        callers: graph.callersOf(unit.id).length,
+        callees: graph.calleesOf(unit.id).length,
+        effects,
+      },
+    });
+  }
+
+  return scored
+    .sort((a, b) => b.rank - a.rank || a.hit.unit.name.localeCompare(b.hit.unit.name))
+    .slice(0, limit)
+    .map((x) => x.hit);
+}
+
+export interface EffectBucket {
+  effect: string;
+  units: { unit: Unit; status: UnitStatus; summary?: string; critLevel: "HIGH" | "MEDIUM" | "LOW"; critScore: number }[];
+}
+
+export function groupByEffect(
+  units: readonly Unit[],
+  graph: Graph,
+  getStatus: (u: Unit) => UnitStatusInfo,
+  getCard?: (u: Unit) => Card | undefined,
+): EffectBucket[] {
+  const buckets = new Map<string, EffectBucket["units"]>();
+
+  for (const unit of units) {
+    if (unit.kind === "class") continue;
+    const card = getCard?.(unit);
+    const sig = computeSignals(unit, graph);
+    const cats = new Set<string>();
+    if (card?.effects?.length) {
+      for (const e of card.effects) {
+        const norm = e.trim().toLowerCase();
+        if (norm) cats.add(norm);
+      }
+    }
+    for (const tag of sig.sensitive) cats.add(tag);
+    if (cats.size === 0) continue;
+
+    const info = getStatus(unit);
+    const { level, score } = scoreCriticality(sig);
+    const entry = { unit, status: info.status, summary: info.summary, critLevel: level, critScore: score };
+    for (const cat of cats) {
+      const list = buckets.get(cat) ?? [];
+      list.push(entry);
+      buckets.set(cat, list);
+    }
+  }
+
+  return [...buckets.entries()]
+    .map(([effect, list]) => ({
+      effect,
+      units: list.sort((a, b) => b.critScore - a.critScore || a.unit.name.localeCompare(b.unit.name)),
+    }))
+    .sort((a, b) => b.units.length - a.units.length || a.effect.localeCompare(b.effect));
 }

@@ -3,9 +3,11 @@ import {
   buildFolderTree,
   computeCoverage,
   findUnitAtCursor,
+  groupByEffect,
   groupUnitsByFile,
+  searchUnits,
 } from "../src/sidebarCore.js";
-import type { Unit } from "../../engine/src/index.js";
+import { buildGraph, type Unit } from "../../engine/src/index.js";
 
 function makeUnit(partial: Partial<Unit> & Pick<Unit, "id" | "name" | "path">): Unit {
   return {
@@ -97,5 +99,32 @@ describe("sidebarCore", () => {
     expect(findUnitAtCursor(sample, "src/a.ts", 12)?.id).toBe("inner");
     expect(findUnitAtCursor(sample, "src/a.ts", 6)?.id).toBe("outer");
     expect(findUnitAtCursor(sample, "src/a.ts", 2)).toBeUndefined();
+  });
+
+  it("searches units by name, path, summary, and effects with exact matches ranked first", () => {
+    const sample: Unit[] = [
+      makeUnit({ id: "u1", name: "saveUser", path: "src/db/users.ts", body: "function saveUser() { db.query('insert'); }" }),
+      makeUnit({ id: "u2", name: "saveUserProfile", path: "src/api/profile.ts", body: "function saveUserProfile() {}" }),
+      makeUnit({ id: "u3", name: "fetchUsers", path: "src/api/users.ts", body: "function fetchUsers() { fetch('/users'); }" }),
+    ];
+    const g = buildGraph(sample);
+    const hits = searchUnits(sample, "saveUser", getStatus, g, (u) => (u.id === "u1" ? ["database"] : []));
+    expect(hits.map((h) => h.unit.id)).toEqual(["u1", "u2"]);
+
+    const dbHits = searchUnits(sample, "database", getStatus, g, (u) => (u.id === "u1" ? ["database"] : []));
+    expect(dbHits.map((h) => h.unit.id)).toEqual(["u1"]);
+  });
+
+  it("groups units by detected signals and card effects", () => {
+    const sample: Unit[] = [
+      makeUnit({ id: "u1", name: "queryOrders", path: "src/orders.ts", body: "function queryOrders() { prisma.order.findMany(); }" }),
+      makeUnit({ id: "u2", name: "callStripe", path: "src/pay.ts", body: "function callStripe() { fetch('https://api.stripe.com'); }" }),
+      makeUnit({ id: "u3", name: "pureAdd", path: "src/math.ts", body: "function pureAdd(a, b) { return a + b; }" }),
+    ];
+    const g = buildGraph(sample);
+    const buckets = groupByEffect(sample, g, getStatus);
+    expect(buckets.map((b) => b.effect)).toEqual(["database", "network", "payment"]);
+    expect(buckets[0]!.units.map((u) => u.unit.id)).toEqual(["u1"]);
+    expect(buckets[1]!.units.map((u) => u.unit.id)).toEqual(["u2"]);
   });
 });
