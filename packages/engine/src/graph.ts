@@ -99,3 +99,120 @@ export function buildSubgraph(unitId: string, graph: Graph, depth: 1 | 2 = 1): S
     edges,
   };
 }
+
+export interface FileSubgraphNode {
+  file: string;
+  hop: 1 | 2;
+  unitCount: number;
+}
+
+export interface FileSubgraphEdge {
+  from: string;
+  to: string;
+  weight: number;
+}
+
+export interface FileSubgraph {
+  center: string;
+  unitCount: number;
+  fedFrom: FileSubgraphNode[];
+  feedsInto: FileSubgraphNode[];
+  edges: FileSubgraphEdge[];
+}
+
+export function buildFileGraph(filePath: string, graph: Graph, depth: 1 | 2 = 1): FileSubgraph | undefined {
+  const unitCounts = new Map<string, number>();
+  for (const u of graph.units) {
+    unitCounts.set(u.path, (unitCounts.get(u.path) ?? 0) + 1);
+  }
+  const centerCount = unitCounts.get(filePath);
+  if (!centerCount) return undefined;
+
+  const outWeights = new Map<string, Map<string, number>>();
+  const inWeights = new Map<string, Map<string, number>>();
+  for (const u of graph.units) {
+    for (const callee of graph.calleesOf(u.id)) {
+      if (callee.path === u.path) continue;
+      const outMap = outWeights.get(u.path) ?? new Map<string, number>();
+      outMap.set(callee.path, (outMap.get(callee.path) ?? 0) + 1);
+      outWeights.set(u.path, outMap);
+
+      const inMap = inWeights.get(callee.path) ?? new Map<string, number>();
+      inMap.set(u.path, (inMap.get(u.path) ?? 0) + 1);
+      inWeights.set(callee.path, inMap);
+    }
+  }
+
+  const edges: FileSubgraphEdge[] = [];
+  const edgeKeys = new Set<string>();
+  const addEdge = (from: string, to: string, weight: number) => {
+    const key = `${from}->${to}`;
+    if (!edgeKeys.has(key)) {
+      edgeKeys.add(key);
+      edges.push({ from, to, weight });
+    }
+  };
+
+  const collect = (dir: "fedFrom" | "feedsInto"): FileSubgraphNode[] => {
+    const seen = new Set<string>([filePath]);
+    const result: FileSubgraphNode[] = [];
+    const neighborsOf = (f: string) => (dir === "fedFrom" ? inWeights.get(f) : outWeights.get(f));
+
+    const expand = (parents: string[], hop: 1 | 2): string[] => {
+      const added: string[] = [];
+      for (const parent of parents) {
+        const neighbors = neighborsOf(parent);
+        if (!neighbors) continue;
+        for (const [neighbor, weight] of neighbors) {
+          addEdge(dir === "fedFrom" ? neighbor : parent, dir === "fedFrom" ? parent : neighbor, weight);
+          if (!seen.has(neighbor)) {
+            seen.add(neighbor);
+            result.push({ file: neighbor, hop, unitCount: unitCounts.get(neighbor) ?? 0 });
+            added.push(neighbor);
+          }
+        }
+      }
+      return added;
+    };
+
+    const hop1 = expand([filePath], 1);
+    if (depth === 2) expand(hop1, 2);
+    return result;
+  };
+
+  return {
+    center: filePath,
+    unitCount: centerCount,
+    fedFrom: collect("fedFrom"),
+    feedsInto: collect("feedsInto"),
+    edges,
+  };
+}
+
+export interface HubEntry {
+  unit: Unit;
+  callers: number;
+  callees: number;
+  score: number;
+}
+
+export function rankHubs(graph: Graph, limit = 10): HubEntry[] {
+  const entries: HubEntry[] = [];
+  for (const unit of graph.units) {
+    if (unit.kind === "class") continue;
+    const callers = graph.callersOf(unit.id).length;
+    const callees = graph.calleesOf(unit.id).length;
+    const score = callers + callees;
+    if (score > 0) {
+      entries.push({ unit, callers, callees, score });
+    }
+  }
+  entries.sort(
+    (a, b) =>
+      b.score - a.score ||
+      b.callers - a.callers ||
+      a.unit.path.localeCompare(b.unit.path) ||
+      a.unit.startLine - b.unit.startLine,
+  );
+  return entries.slice(0, limit);
+}

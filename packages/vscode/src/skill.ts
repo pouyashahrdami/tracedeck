@@ -26,9 +26,15 @@ You supply the explanation as a JSON "card".
 - confidence: number from 0 to 1
 - inputs (optional): [{ name: string, source: string, note: string }] (where inputs are fed from)
 - outputs (optional): { type: string, description: string } (what it returns/emits)
+- effects (optional): string[] (short tags like "Reads FS", "Network", "Mutates State", "Pure")
 
 Be concrete. Do not invent behavior that is not in the code shown.
 `;
+
+export const AGENT_POINTER_MARKER = "<!-- codeatlas -->";
+export const AGENT_POINTER_SNIPPET = `${AGENT_POINTER_MARKER}
+When asked to explain a function for CodeAtlas, write one JSON card to the \`.codeatlas/inbox/\` path in the prompt (see \`.agents/skills/codeatlas/SKILL.md\`). Never edit source files.
+<!-- /codeatlas -->`;
 
 export const SETUP_PROMPT = `Set up the CodeAtlas skill in this project.
 Create the file .claude/skills/codeatlas/SKILL.md and a copy at .agents/skills/codeatlas/SKILL.md with exactly this content, then change nothing else:

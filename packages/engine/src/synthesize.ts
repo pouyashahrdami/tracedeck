@@ -7,7 +7,8 @@ Reply with ONE JSON object and nothing else, with these keys:
 summary (one line), purpose, problemSolved, sideEffects (string[]),
 relations ([{unit, role: "calls"|"calledBy", note}]), criticalityReason,
 gotchas (string[]), confidence (0-1),
-and optional inputs ([{name, source, note}]), outputs ({type, description}).
+and optional inputs ([{name, source, note}]), outputs ({type, description}),
+effects (short tags like "Reads FS", "Network", "Mutates State", "Pure").
 Rules: be concrete, do not invent behavior that is not in the code, and only
 reference units by the exact ids listed in the context.`;
 
@@ -131,6 +132,11 @@ export function parseCard(raw: string): Parsed {
     }
     outputs = { type: out.type, description: out.description };
   }
+  let effects: string[] | undefined;
+  if (o.effects !== undefined && o.effects !== null) {
+    effects = strs("effects");
+    if (!effects) return { ok: false, error: `"effects" must be string[]` };
+  }
   return {
     ok: true,
     card: {
@@ -144,6 +150,7 @@ export function parseCard(raw: string): Parsed {
       confidence: o.confidence,
       ...(inputs ? { inputs } : {}),
       ...(outputs ? { outputs } : {}),
+      ...(effects ? { effects } : {}),
     },
   };
 }

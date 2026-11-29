@@ -1,6 +1,19 @@
 export * from "./types.js";
 export { indexFile } from "./indexFile.js";
-export { buildGraph, buildSubgraph, type Graph, type Subgraph, type SubgraphEdge, type SubgraphNode } from "./graph.js";
+export {
+  buildGraph,
+  buildSubgraph,
+  buildFileGraph,
+  rankHubs,
+  type Graph,
+  type Subgraph,
+  type SubgraphEdge,
+  type SubgraphNode,
+  type FileSubgraph,
+  type FileSubgraphEdge,
+  type FileSubgraphNode,
+  type HubEntry,
+} from "./graph.js";
 export { computeSignals, type Signals, type SensitiveTag } from "./signals.js";
 export { scoreCriticality, type Criticality, type Level } from "./criticality.js";
 export { packContext, type ContextPack, type PackOptions } from "./packContext.js";

@@ -7,17 +7,67 @@
   "private": true,
   "engines": { "vscode": "^1.90.0" },
   "main": "./dist/extension.js",
-  "activationEvents": ["onLanguage:typescript", "onLanguage:javascript", "onLanguage:python", "onLanguage:typescriptreact", "onLanguage:javascriptreact"],
+  "activationEvents": [
+    "onLanguage:typescript",
+    "onLanguage:javascript",
+    "onLanguage:python",
+    "onLanguage:typescriptreact",
+    "onLanguage:javascriptreact",
+    "onView:codeatlas.startHere",
+    "onView:codeatlas.explorer",
+    "onView:codeatlas.trail"
+  ],
   "contributes": {
+    "configuration": {
+      "title": "CodeAtlas",
+      "properties": {
+        "codeatlas.aiTarget": {
+          "type": "string",
+          "default": "auto",
+          "enum": ["auto", "claude", "codex", "antigravity", "cursor", "vscode-chat", "terminal", "clipboard"],
+          "description": "Which AI assistant CodeAtlas sends explanation and follow-up prompts to."
+        }
+      }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "codeatlas",
+          "title": "CodeAtlas",
+          "icon": "media/codeatlas.svg"
+        }
+      ]
+    },
+    "views": {
+      "codeatlas": [
+        { "id": "codeatlas.startHere", "name": "Start Here" },
+        { "id": "codeatlas.explorer", "name": "Codebase Explorer" },
+        { "id": "codeatlas.trail", "name": "Study Trail" }
+      ]
+    },
     "commands": [
       { "command": "codeatlas.enable", "title": "CodeAtlas: Enable for this workspace" },
       { "command": "codeatlas.inspect", "title": "CodeAtlas: Open Inspector & Graph" },
-      { "command": "codeatlas.ask", "title": "CodeAtlas: Ask my AI to explain this function" },
-      { "command": "codeatlas.openChat", "title": "CodeAtlas: Open prompt in VS Code chat" },
+      { "command": "codeatlas.ask", "title": "CodeAtlas: Ask AI to explain this function", "icon": "$(sparkle)" },
+      { "command": "codeatlas.explainFile", "title": "CodeAtlas: Ask AI to explain file", "icon": "$(sparkle)" },
+      { "command": "codeatlas.openChat", "title": "CodeAtlas: Open prompt in AI chat" },
+      { "command": "codeatlas.pickAiTarget", "title": "CodeAtlas: Select AI Target" },
+      { "command": "codeatlas.filterExplorer", "title": "CodeAtlas: Filter Explorer", "icon": "$(filter)" },
+      { "command": "codeatlas.refreshSidebar", "title": "CodeAtlas: Refresh", "icon": "$(refresh)" },
       { "command": "codeatlas.paste", "title": "CodeAtlas: Paste AI result" },
       { "command": "codeatlas.installSkill", "title": "CodeAtlas: Set up AI skill in this project" },
       { "command": "codeatlas.copySetupPrompt", "title": "CodeAtlas: Copy skill setup prompt" }
-    ]
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "codeatlas.filterExplorer", "when": "view == codeatlas.explorer", "group": "navigation" },
+        { "command": "codeatlas.refreshSidebar", "when": "view == codeatlas.explorer", "group": "navigation" }
+      ],
+      "view/item/context": [
+        { "command": "codeatlas.ask", "when": "view == codeatlas.explorer && viewItem == unit", "group": "inline" },
+        { "command": "codeatlas.explainFile", "when": "view == codeatlas.explorer && viewItem == file", "group": "inline" }
+      ]
+    }
   },
   "scripts": {
     "typecheck": "tsc -p . --noEmit",

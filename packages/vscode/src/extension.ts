@@ -1,13 +1,15 @@
 import * as vscode from "vscode";
 import path from "node:path";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import {
   indexFile, buildGraph, computeSignals, scoreCriticality, packContext, buildPrompt, buildFollowUpPrompt,
   parseCard, ingestInbox, unitKey, createCardStore,
   type Unit, type Lang, type Graph, type Card, type CardStore,
 } from "../../engine/src/index.ts";
-import { SKILL_MD, SETUP_PROMPT } from "./skill.ts";
+import { SKILL_MD, SETUP_PROMPT, AGENT_POINTER_MARKER, AGENT_POINTER_SNIPPET } from "./skill.ts";
 import { InspectorController, truncate } from "./inspector.ts";
+import { AI_TARGET_LABELS, dispatchPromptToAi, getConfiguredAiTarget, pickAiTarget } from "./aiRouter.ts";
+import { FileNode, SidebarController, UnitNode, type ExplorerFilter } from "./sidebar.ts";
 
 const LANG: Record<string, Lang> = {
   typescript: "typescript", typescriptreact: "typescript",
@@ -30,6 +32,12 @@ export function activate(ctx: vscode.ExtensionContext) {
   let units: Unit[] = [];
   let graph: Graph = buildGraph([]);
   let indexing: Promise<void> | undefined;
+  let trailIds: string[] = [];
+
+  function recordTrail(u: Unit) {
+    trailIds = [u.id, ...trailIds.filter((id) => id !== u.id)].slice(0, 20);
+    sidebar.trail.refresh();
+  }
 
   async function revealUnit(u: Unit) {
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(root!, u.path));
@@ -43,22 +51,60 @@ export function activate(ctx: vscode.ExtensionContext) {
     getCard: (u) => store.get(u),
     onAsk: (id) => void vscode.commands.executeCommand("codeatlas.ask", id),
     onPaste: (id) => void vscode.commands.executeCommand("codeatlas.paste", id),
-    onJump: (u) => void revealUnit(u),
+    onJump: (u) => {
+      recordTrail(u);
+      void revealUnit(u);
+    },
     onFollowUp: async (id, question) => {
       const u = units.find((x) => x.id === id);
       if (!u) return;
       const pack = packContext(u, graph, { maxChars: 12000 });
       const p = buildFollowUpPrompt(u, pack, question, store.get(u)?.card);
       lastPrompt = `${p.system}\n\n${p.user}`;
-      await vscode.env.clipboard.writeText(lastPrompt);
-      await vscode.commands.executeCommand("codeatlas.openChat");
+      await dispatchPromptToAi(lastPrompt);
     },
   });
   ctx.subscriptions.push(inspector);
 
+  const sidebar = new SidebarController({
+    getUnits: () => units.filter((u) => u.kind !== "class"),
+    getGraph: () => graph,
+    getStatus: (u) => {
+      const hit = store.get(u);
+      if (!hit) return { status: "unexplained" };
+      return { status: hit.status === "stale" ? "stale" : "explained", summary: hit.card.summary };
+    },
+    getTrail: () => trailIds.map((id) => units.find((u) => u.id === id)).filter((u): u is Unit => !!u),
+  });
+
+  const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
+  statusBar.command = "codeatlas.pickAiTarget";
+  const updateStatusBar = () => {
+    const label = AI_TARGET_LABELS[getConfiguredAiTarget()];
+    statusBar.text = `$(sparkle) CodeAtlas: ${label}`;
+    statusBar.tooltip = "Click to choose which AI assistant CodeAtlas sends prompts to";
+    statusBar.show();
+  };
+  updateStatusBar();
+
+  ctx.subscriptions.push(
+    statusBar,
+    vscode.window.registerTreeDataProvider("codeatlas.startHere", sidebar.startHere),
+    vscode.window.registerTreeDataProvider("codeatlas.explorer", sidebar.explorer),
+    vscode.window.registerTreeDataProvider("codeatlas.trail", sidebar.trail),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("codeatlas.aiTarget")) {
+        updateStatusBar();
+        sidebar.startHere.refresh();
+        inspector.refresh();
+      }
+    }),
+  );
+
   const notifyChange = () => {
     changed.fire();
     inspector.refresh();
+    sidebar.refresh();
   };
 
   const consented = () => ctx.workspaceState.get<boolean>(CONSENT_KEY) === true;
@@ -103,9 +149,10 @@ export function activate(ctx: vscode.ExtensionContext) {
     return { ...buildPrompt(unit, pack, { outPath }), outPath };
   }
 
-  async function pickUnit(arg?: string): Promise<Unit | undefined> {
+  async function pickUnit(arg?: string | UnitNode): Promise<Unit | undefined> {
     await ensureIndex();
-    if (arg) return units.find((u) => u.id === arg);
+    if (arg instanceof UnitNode) return arg.unit;
+    if (typeof arg === "string") return units.find((u) => u.id === arg);
     const ed = vscode.window.activeTextEditor;
     if (!ed) return undefined;
     const line = ed.selection.active.line;
@@ -118,34 +165,71 @@ export function activate(ctx: vscode.ExtensionContext) {
   ctx.subscriptions.push(
     vscode.commands.registerCommand("codeatlas.enable", enable),
 
-    vscode.commands.registerCommand("codeatlas.inspect", async (arg?: string) => {
+    vscode.commands.registerCommand("codeatlas.inspect", async (arg?: string | UnitNode) => {
       if (!(await enable())) return;
-      const unit = await pickUnit(typeof arg === "string" ? arg : undefined);
+      const unit = await pickUnit(arg);
       if (!unit) return void vscode.window.showWarningMessage("CodeAtlas: put the cursor inside a function.");
+      recordTrail(unit);
+      void revealUnit(unit);
       inspector.open(unit.id);
     }),
 
-    vscode.commands.registerCommand("codeatlas.ask", async (arg?: string) => {
+    vscode.commands.registerCommand("codeatlas.ask", async (arg?: string | UnitNode) => {
       if (!(await enable())) return;
       const unit = await pickUnit(arg);
       if (!unit) return void vscode.window.showWarningMessage("CodeAtlas: put the cursor inside a function.");
       const p = promptFor(unit);
       lastPrompt = `${p.system}\n\n${p.user}`;
-      await vscode.env.clipboard.writeText(lastPrompt);
-      const choice = await vscode.window.showInformationMessage(
-        `Prompt for ${unit.name} copied. Paste it into your AI chat. If it can write files it will save the card to ${p.outPath}; otherwise copy its JSON reply and run "Paste AI result".`,
-        "Open in VS Code chat", "Paste AI result");
-      if (choice === "Open in VS Code chat") await vscode.commands.executeCommand("codeatlas.openChat");
-      if (choice === "Paste AI result") await vscode.commands.executeCommand("codeatlas.paste", unit.id);
+      await dispatchPromptToAi(lastPrompt, p.outPath);
+    }),
+
+    vscode.commands.registerCommand("codeatlas.explainFile", async (node?: FileNode) => {
+      if (!(await enable())) return;
+      await ensureIndex();
+      const targetPath =
+        node instanceof FileNode
+          ? node.group.path
+          : vscode.window.activeTextEditor
+            ? path.relative(root.fsPath, vscode.window.activeTextEditor.document.uri.fsPath)
+            : undefined;
+      if (!targetPath) return;
+      const pending = units.filter((u) => u.path === targetPath && u.kind !== "class" && store.get(u)?.status !== "fresh");
+      if (pending.length === 0) {
+        return void vscode.window.showInformationMessage(`CodeAtlas: all functions in ${path.basename(targetPath)} already have fresh cards.`);
+      }
+      const blocks = pending.map((u) => {
+        const p = promptFor(u);
+        return `### ${u.id} -> ${p.outPath}\n${p.user}`;
+      });
+      lastPrompt = `${promptFor(pending[0]).system}\n\nExplain each of these ${pending.length} functions in ${targetPath}, writing one JSON card per path:\n\n${blocks.join("\n\n---\n\n")}`;
+      await dispatchPromptToAi(lastPrompt);
     }),
 
     vscode.commands.registerCommand("codeatlas.openChat", async () => {
-      if (!lastPrompt) return void vscode.window.showWarningMessage("CodeAtlas: run Ask my AI first.");
-      try {
-        await vscode.commands.executeCommand("workbench.action.chat.open", { query: lastPrompt });
-      } catch {
-        void vscode.window.showInformationMessage("No chat available here. The prompt is on your clipboard.");
-      }
+      if (!lastPrompt) return void vscode.window.showWarningMessage("CodeAtlas: run Ask AI first.");
+      await dispatchPromptToAi(lastPrompt);
+    }),
+
+    vscode.commands.registerCommand("codeatlas.pickAiTarget", async () => {
+      await pickAiTarget();
+    }),
+
+    vscode.commands.registerCommand("codeatlas.filterExplorer", async () => {
+      const current = sidebar.explorer.getFilter();
+      const items: Array<vscode.QuickPickItem & { filter: ExplorerFilter }> = [
+        { label: "All units", description: current === "all" ? "Current" : undefined, filter: "all" },
+        { label: "Explained", description: current === "explained" ? "Current" : undefined, filter: "explained" },
+        { label: "Stale (code changed)", description: current === "stale" ? "Current" : undefined, filter: "stale" },
+        { label: "Unexplained", description: current === "unexplained" ? "Current" : undefined, filter: "unexplained" },
+      ];
+      const pick = await vscode.window.showQuickPick(items, { placeHolder: "Filter Codebase Explorer" });
+      if (pick) sidebar.explorer.setFilter(pick.filter);
+    }),
+
+    vscode.commands.registerCommand("codeatlas.refreshSidebar", async () => {
+      if (!(await enable())) return;
+      indexing = reindex();
+      await indexing;
     }),
 
     vscode.commands.registerCommand("codeatlas.paste", async (arg?: string) => {
@@ -169,7 +253,28 @@ export function activate(ctx: vscode.ExtensionContext) {
       for (const base of [".claude/skills/codeatlas", ".agents/skills/codeatlas"]) {
         await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(root, base, "SKILL.md"), enc.encode(SKILL_MD));
       }
-      void vscode.window.showInformationMessage("CodeAtlas skill added to .claude/skills and .agents/skills in this project.");
+      const mdTargets = ["AGENTS.md", "CLAUDE.md"].filter((f) => existsSync(path.join(root.fsPath, f)));
+      if (mdTargets.length) {
+        const choice = await vscode.window.showInformationMessage(
+          `CodeAtlas skill added. Also add a 2-line pointer to ${mdTargets.join(" & ")}?`,
+          "Yes, add pointer",
+          "No thanks",
+        );
+        if (choice === "Yes, add pointer") {
+          for (const f of mdTargets) {
+            const full = path.join(root.fsPath, f);
+            const cur = readFileSync(full, "utf8");
+            if (!cur.includes(AGENT_POINTER_MARKER)) {
+              await vscode.workspace.fs.writeFile(
+                vscode.Uri.joinPath(root, f),
+                enc.encode(`${cur.trimEnd()}\n\n${AGENT_POINTER_SNIPPET}\n`),
+              );
+            }
+          }
+        }
+      } else {
+        void vscode.window.showInformationMessage("CodeAtlas skill added to .claude/skills and .agents/skills in this project.");
+      }
     }),
 
     vscode.commands.registerCommand("codeatlas.copySetupPrompt", async () => {

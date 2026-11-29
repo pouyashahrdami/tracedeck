@@ -37,4 +37,5 @@ export interface Card {
   confidence: number;
   inputs?: CardInput[];
   outputs?: CardOutput;
+  effects?: string[];
 }
