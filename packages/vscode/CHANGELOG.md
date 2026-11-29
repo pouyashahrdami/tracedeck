@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- Use absolute GitHub raw image URLs in Marketplace README so screenshots render cleanly on the VS Code Marketplace page.
+
 ## 0.1.0
 
 - Initial release of **TraceDeck** for VS Code.

@@ -11,13 +11,13 @@ All explanations are stored as structured JSON cards inside `.tracedeck/` in you
 ## Screenshots
 
 ### Interactive Inspector & Call Graph
-![TraceDeck Inspector & Call Graph](media/screenshots/inspector-graph.png)
+![TraceDeck Inspector & Call Graph](https://raw.githubusercontent.com/pouyashahrdami/tracedeck/main/packages/vscode/media/screenshots/inspector-graph.png)
 
 ### Execution Flow Trace
-![TraceDeck Flow Trace](media/screenshots/flow-trace.png)
+![TraceDeck Flow Trace](https://raw.githubusercontent.com/pouyashahrdami/tracedeck/main/packages/vscode/media/screenshots/flow-trace.png)
 
 ### Sidebar HUD
-![TraceDeck Sidebar HUD](media/screenshots/sidebar-hud.png)
+![TraceDeck Sidebar HUD](https://raw.githubusercontent.com/pouyashahrdami/tracedeck/main/packages/vscode/media/screenshots/sidebar-hud.png)
 
 ---
 
