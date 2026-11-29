@@ -1,0 +1,31 @@
+{
+  "name": "codeatlas-vscode",
+  "displayName": "CodeAtlas",
+  "description": "Hover and CodeLens explanations of what each function does, why it exists, who uses it and how critical it is. Never written into your source.",
+  "version": "0.0.1",
+  "publisher": "codeatlas",
+  "private": true,
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./dist/extension.js",
+  "activationEvents": ["onLanguage:typescript", "onLanguage:javascript", "onLanguage:python", "onLanguage:typescriptreact", "onLanguage:javascriptreact"],
+  "contributes": {
+    "commands": [
+      { "command": "codeatlas.enable", "title": "CodeAtlas: Enable for this workspace" },
+      { "command": "codeatlas.ask", "title": "CodeAtlas: Ask my AI to explain this function" },
+      { "command": "codeatlas.openChat", "title": "CodeAtlas: Open prompt in VS Code chat" },
+      { "command": "codeatlas.paste", "title": "CodeAtlas: Paste AI result" },
+      { "command": "codeatlas.installSkill", "title": "CodeAtlas: Set up AI skill in this project" },
+      { "command": "codeatlas.copySetupPrompt", "title": "CodeAtlas: Copy skill setup prompt" }
+    ]
+  },
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit",
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.90.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.5.0"
+  }
+}

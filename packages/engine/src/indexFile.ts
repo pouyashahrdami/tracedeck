@@ -6,8 +6,12 @@ type Node = Parser.SyntaxNode;
 type Language = Parser.Language;
 import type { Lang, Unit } from "./types.js";
 
-const require = createRequire(import.meta.url);
-const wasmDir = path.join(path.dirname(require.resolve("tree-sitter-wasms/package.json")), "out");
+/** Set CODEATLAS_WASM_DIR (bundled hosts) to a folder holding tree-sitter.wasm and the grammar wasm files. */
+function wasmDir(): string {
+  if (process.env.CODEATLAS_WASM_DIR) return process.env.CODEATLAS_WASM_DIR;
+  const require = createRequire(import.meta.url);
+  return path.join(path.dirname(require.resolve("tree-sitter-wasms/package.json")), "out");
+}
 
 const WASM: Record<Lang, string> = {
   typescript: "tree-sitter-typescript.wasm",
@@ -19,10 +23,12 @@ let initPromise: Promise<void> | undefined;
 const languages = new Map<Lang, Promise<Language>>();
 
 function loadLanguage(lang: Lang): Promise<Language> {
-  initPromise ??= Parser.init();
+  initPromise ??= process.env.CODEATLAS_WASM_DIR
+    ? Parser.init({ locateFile: (f: string) => path.join(process.env.CODEATLAS_WASM_DIR!, f) })
+    : Parser.init();
   let p = languages.get(lang);
   if (!p) {
-    p = initPromise.then(() => Parser.Language.load(path.join(wasmDir, WASM[lang])));
+    p = initPromise.then(() => Parser.Language.load(path.join(wasmDir(), WASM[lang])));
     languages.set(lang, p);
   }
   return p;

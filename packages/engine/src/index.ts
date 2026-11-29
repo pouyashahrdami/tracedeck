@@ -5,6 +5,7 @@ export { computeSignals, type Signals, type SensitiveTag } from "./signals.js";
 export { scoreCriticality, type Criticality, type Level } from "./criticality.js";
 export { packContext, type ContextPack, type PackOptions } from "./packContext.js";
 export type { Card, Relation, LLMProvider, LLMRequest } from "./card.js";
-export { synthesizeCard, type SynthesizeInput } from "./synthesize.js";
+export { synthesizeCard, parseCard, buildPrompt, type SynthesizeInput, type Parsed } from "./synthesize.js";
+export { ingestInbox, unitKey, type IngestInput, type IngestResult } from "./ingest.js";
 export { createCardStore, type CardStore, type CardHit, type StoredCard } from "./store.js";
 export { explainFile, type ExplainFileInput, type ExplainResult } from "./explainFile.js";

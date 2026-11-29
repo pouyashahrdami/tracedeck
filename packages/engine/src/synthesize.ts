@@ -18,16 +18,12 @@ export interface SynthesizeInput {
 
 export async function synthesizeCard({ unit, pack, provider }: SynthesizeInput): Promise<Card> {
   const allowed = new Set([...pack.callees, ...pack.callers]);
-  const user = [
-    pack.text,
-    `Units you may reference in relations: ${[...allowed].join(", ") || "(none)"}`,
-    `Explain unit ${unit.id}.`,
-  ].join("\n\n");
+  const { system, user } = buildPrompt(unit, pack);
 
   let lastError = "";
   for (let attempt = 0; attempt < 2; attempt++) {
     const prompt = attempt === 0 ? user : `${user}\n\nYour previous reply was invalid: ${lastError}. Reply with only the JSON object.`;
-    const raw = await provider.complete({ system: SYSTEM, user: prompt });
+    const raw = await provider.complete({ system, user: prompt });
     const parsed = parseCard(raw);
     if (parsed.ok) {
       return { ...parsed.card, relations: parsed.card.relations.filter((r) => allowed.has(r.unit)) };
@@ -37,9 +33,22 @@ export async function synthesizeCard({ unit, pack, provider }: SynthesizeInput):
   throw new Error(`Invalid card from ${provider.id}: ${lastError}`);
 }
 
-type Parsed = { ok: true; card: Card } | { ok: false; error: string };
+export function buildPrompt(unit: Unit, pack: ContextPack, opts: { outPath?: string } = {}): { system: string; user: string } {
+  const allowed = new Set([...pack.callees, ...pack.callers]);
+  const parts = [
+    pack.text,
+    `Units you may reference in relations: ${[...allowed].join(", ") || "(none)"}`,
+    `Explain unit ${unit.id}.`,
+  ];
+  if (opts.outPath) {
+    parts.push(`Write the JSON object to the file ${opts.outPath} (create folders if needed). Do not modify any other file.`);
+  }
+  return { system: SYSTEM, user: parts.join("\n\n") };
+}
 
-function parseCard(raw: string): Parsed {
+export type Parsed = { ok: true; card: Card } | { ok: false; error: string };
+
+export function parseCard(raw: string): Parsed {
   const text = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
   let v: unknown;
   try {
