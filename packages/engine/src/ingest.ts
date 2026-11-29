@@ -33,7 +33,7 @@ export function ingestInbox({ dir, units, store, model = "external-ai" }: Ingest
   const byKey = new Map(units.map((u) => [unitKey(u.id), u]));
   const known = new Set(units.map((u) => u.id));
 
-  for (const file of readdirSync(inbox).filter((f) => f.endsWith(".json"))) {
+  for (const file of readdirSync(inbox).filter((f) => f.endsWith(".json") && !f.startsWith("folder-"))) {
     const full = path.join(inbox, file);
     const unit = byKey.get(file.slice(0, -5));
     let error: string | undefined;

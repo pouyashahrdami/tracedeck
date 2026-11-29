@@ -18,6 +18,7 @@ export type { ExplorerFilter, FileGroup, UnitEntry, UnitStatus, UnitStatusInfo }
 export interface SidebarDeps {
   getUnits(): Unit[];
   getStatus(unit: Unit): UnitStatusInfo;
+  getFolderStatus?(folderPath: string): { role: string; stale: boolean } | undefined;
 }
 
 function statusIcon(status: UnitStatus): vscode.ThemeIcon {
@@ -38,11 +39,12 @@ class SimpleNode extends vscode.TreeItem {
 }
 
 export class FolderNode extends vscode.TreeItem {
-  constructor(public readonly folder: FolderTreeItem) {
+  constructor(public readonly folder: FolderTreeItem, folderSummary?: { role: string; stale: boolean }) {
     super(folder.name, vscode.TreeItemCollapsibleState.Collapsed);
     const staleTag = folder.stale > 0 ? ` · ${folder.stale} stale` : "";
-    this.description = `${folder.explained}/${folder.total}${staleTag}`;
-    this.tooltip = folder.path;
+    const roleTag = folderSummary ? ` · ${folderSummary.role}` : "";
+    this.description = `${folder.explained}/${folder.total}${staleTag}${roleTag}`;
+    this.tooltip = folderSummary ? `${folder.path}\n${folderSummary.role}${folderSummary.stale ? " (stale)" : ""}` : folder.path;
     this.iconPath = vscode.ThemeIcon.Folder;
     this.contextValue = "folder";
   }
@@ -74,8 +76,8 @@ export class UnitNode extends vscode.TreeItem {
   }
 }
 
-function toTreeNode(entry: TreeEntry): vscode.TreeItem {
-  return entry.kind === "folder" ? new FolderNode(entry) : new FileNode(entry.group);
+function toTreeNode(entry: TreeEntry, getFolderStatus?: SidebarDeps["getFolderStatus"]): vscode.TreeItem {
+  return entry.kind === "folder" ? new FolderNode(entry, getFolderStatus?.(entry.path)) : new FileNode(entry.group);
 }
 
 export class ExplorerProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
@@ -116,7 +118,7 @@ export class ExplorerProvider implements vscode.TreeDataProvider<vscode.TreeItem
 
   getChildren(element?: vscode.TreeItem): vscode.TreeItem[] {
     if (element instanceof FolderNode) {
-      return element.folder.children.map(toTreeNode);
+      return element.folder.children.map((c) => toTreeNode(c, this.deps.getFolderStatus));
     }
     if (element instanceof FileNode) {
       return element.group.units.map((entry) => new UnitNode(entry));
@@ -134,6 +136,6 @@ export class ExplorerProvider implements vscode.TreeDataProvider<vscode.TreeItem
         ),
       ];
     }
-    return buildFolderTree(groups).map(toTreeNode);
+    return buildFolderTree(groups).map((c) => toTreeNode(c, this.deps.getFolderStatus));
   }
 }

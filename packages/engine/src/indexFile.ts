@@ -5,6 +5,7 @@ import Parser from "web-tree-sitter";
 type Node = Parser.SyntaxNode;
 type Language = Parser.Language;
 import type { Lang, Unit } from "./types.js";
+import { indexSql } from "./indexSql.js";
 
 /** Set CODEATLAS_WASM_DIR (bundled hosts) to a folder holding tree-sitter.wasm and the grammar wasm files. */
 function wasmDir(): string {
@@ -13,16 +14,16 @@ function wasmDir(): string {
   return path.join(path.dirname(require.resolve("tree-sitter-wasms/package.json")), "out");
 }
 
-const WASM: Record<Lang, string> = {
+const WASM: Record<Exclude<Lang, "sql">, string> = {
   typescript: "tree-sitter-typescript.wasm",
   javascript: "tree-sitter-javascript.wasm",
   python: "tree-sitter-python.wasm",
 };
 
 let initPromise: Promise<void> | undefined;
-const languages = new Map<Lang, Promise<Language>>();
+const languages = new Map<Exclude<Lang, "sql">, Promise<Language>>();
 
-function loadLanguage(lang: Lang): Promise<Language> {
+function loadLanguage(lang: Exclude<Lang, "sql">): Promise<Language> {
   initPromise ??= process.env.CODEATLAS_WASM_DIR
     ? Parser.init({ locateFile: (f: string) => path.join(process.env.CODEATLAS_WASM_DIR!, f) })
     : Parser.init();
@@ -45,6 +46,7 @@ export function hashBody(body: string): string {
 }
 
 export async function indexFile(input: IndexInput): Promise<Unit[]> {
+  if (input.lang === "sql") return indexSql(input.path, input.source);
   const language = await loadLanguage(input.lang);
   const parser = new Parser();
   parser.setLanguage(language);
@@ -73,6 +75,7 @@ export async function indexFile(input: IndexInput): Promise<Unit[]> {
     owner: string | undefined,
     exported: boolean,
     sigNode: Node = node,
+    decorators?: string[],
   ) => {
     const qualifiedName = owner ? `${owner}.${name}` : name;
     units.push({
@@ -88,39 +91,61 @@ export async function indexFile(input: IndexInput): Promise<Unit[]> {
       calls: collectCalls(node, isPy),
       body: node.text,
       ...extractSignature(sigNode, kind),
+      ...(decorators && decorators.length > 0 ? { decorators } : {}),
     });
   };
 
-  const visit = (node: Node, owner: string | undefined, exported: boolean) => {
+  const visit = (node: Node, owner: string | undefined, exported: boolean, decorators?: string[]) => {
     for (const child of node.namedChildren) {
       if (!child) continue;
       switch (child.type) {
         case "export_statement":
           visit(child, owner, true);
           break;
-        case "decorated_definition":
-          visit(child, owner, exported);
+        case "decorated_definition": {
+          const decs = child.namedChildren
+            .filter((c) => c.type === "decorator")
+            .map((c) => c.text.trim());
+          visit(child, owner, exported, decs);
           break;
+        }
         case "function_declaration":
         case "generator_function_declaration":
         case "function_definition": {
           const name = child.childForFieldName("name")?.text;
           if (!name) break;
-          push(child, name, owner && isPy ? "method" : "function", owner, isPy ? !name.startsWith("_") : exported);
+          push(
+            child,
+            name,
+            owner && isPy ? "method" : "function",
+            owner,
+            isPy ? !name.startsWith("_") : exported,
+            child,
+            decorators,
+          );
           break;
         }
         case "method_definition": {
           const name = child.childForFieldName("name")?.text;
-          if (name) push(child, name, "method", owner, exported);
+          if (name) push(child, name, "method", owner, exported, child, decorators);
           break;
         }
         case "class_declaration":
         case "class_definition": {
           const name = child.childForFieldName("name")?.text;
           if (!name) break;
-          push(child, name, "class", owner, isPy ? !name.startsWith("_") : exported);
+          push(child, name, "class", owner, isPy ? !name.startsWith("_") : exported, child, decorators);
           const body = child.childForFieldName("body");
           if (body) visit(body, owner ? `${owner}.${name}` : name, exported);
+          break;
+        }
+        case "if_statement": {
+          if (isPy && !owner) {
+            const cond = child.childForFieldName("condition")?.text.trim();
+            if (cond && /^__name__\s*==\s*['"]__main__['"]$/.test(cond)) {
+              push(child, "__main__", "function", undefined, true);
+            }
+          }
           break;
         }
         case "lexical_declaration":

@@ -17,8 +17,8 @@ export interface Signals {
 
 const SENSITIVE: Record<SensitiveTag, RegExp> = {
   database:
-    /\b(db|database|prisma|knex|sequelize|mongoose|cursor)\s*\.|\b(INSERT\s+INTO|SELECT\s[\s\S]+?\sFROM|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b/i,
-  network: /\b(fetch|axios|XMLHttpRequest|urllib)\b|\brequests\.(get|post|put|delete)\b|\bhttps?\.request\b/,
+    /\b(db|database|prisma|knex|sequelize|mongoose|cursor|sqlalchemy|psycopg|sqlite3)\s*\.|\b(INSERT\s+INTO|SELECT\s[\s\S]+?\sFROM|UPDATE\s+\w+\s+SET|DELETE\s+FROM|CREATE\s+(TABLE|VIEW|FUNCTION|PROCEDURE|TRIGGER)|ALTER\s+TABLE|DROP\s+(TABLE|VIEW|FUNCTION)|TRUNCATE)\b/i,
+  network: /\b(fetch|axios|XMLHttpRequest|urllib|httpx|aiohttp)\b|\brequests\.(get|post|put|delete)\b|\bhttps?\.request\b/,
   filesystem: /\b(fs|fsPromises)\s*\.|\b(readFileSync|writeFileSync|readFile|writeFile)\b|\bopen\(|\bshutil\.|\bos\.remove\b/,
   payment: /\b(stripe|paypal|braintree|charge|payment)\b/i,
   auth: /\b(jwt|bcrypt|passport|oauth|password)\b/i,

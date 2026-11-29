@@ -1,4 +1,4 @@
-export type Lang = "typescript" | "javascript" | "python";
+export type Lang = "typescript" | "javascript" | "python" | "sql";
 
 export interface Unit {
   /** Stable id: `<path>#<qualifiedName>` */
@@ -21,4 +21,6 @@ export interface Unit {
   params?: string[];
   /** Return type annotation extracted from the AST, if present */
   returnType?: string;
+  /** Decorators attached to the unit (e.g. Python @app.get) */
+  decorators?: string[];
 }

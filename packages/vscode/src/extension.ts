@@ -1,23 +1,27 @@
 import * as vscode from "vscode";
 import path from "node:path";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, mkdirSync } from "node:fs";
 import {
   indexFile, buildGraph, rankHubs, computeSignals, scoreCriticality, packContext, buildPrompt, buildFollowUpPrompt,
   parseCard, ingestInbox, unitKey, createCardStore,
-  type Unit, type Lang, type Graph, type Card, type CardStore,
+  createFolderStore, ingestFolderInbox, buildFolderPrompt,
+  type Unit, type Lang, type Graph, type Card, type CardStore, type FolderStore,
 } from "../../engine/src/index.ts";
 import { SKILL_MD, SETUP_PROMPT, AGENT_POINTER_MARKER, AGENT_POINTER_SNIPPET } from "./skill.ts";
 import { InspectorController, truncate } from "./inspector.ts";
 import { AI_TARGET_LABELS, dispatchPromptToAi, getConfiguredAiTarget, pickAiTarget } from "./aiRouter.ts";
-import { ExplorerProvider, FileNode, UnitNode, type ExplorerFilter } from "./sidebar.ts";
+import { ExplorerProvider, FileNode, FolderNode, UnitNode, type ExplorerFilter } from "./sidebar.ts";
 import { findUnitAtCursor } from "./sidebarCore.ts";
 import { SidebarHudProvider } from "./sidebarHud.ts";
 
 const LANG: Record<string, Lang> = {
   typescript: "typescript", typescriptreact: "typescript",
-  javascript: "javascript", javascriptreact: "javascript", python: "python",
+  javascript: "javascript", javascriptreact: "javascript", python: "python", sql: "sql",
 };
-const EXT_LANG: Record<string, Lang> = { ".ts": "typescript", ".tsx": "typescript", ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript", ".py": "python" };
+const EXT_LANG: Record<string, Lang> = {
+  ".ts": "typescript", ".tsx": "typescript", ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript",
+  ".py": "python", ".sql": "sql",
+};
 const IGNORE = "**/{node_modules,.git,dist,build,out,.venv,venv,__pycache__,.codeatlas}/**";
 const SECRET = /(^|\/)(\.env.*|.*\.(pem|key|p12)|.*secret.*|.*credential.*)$/i;
 const CONSENT_KEY = "codeatlas.consent";
@@ -29,6 +33,7 @@ export function activate(ctx: vscode.ExtensionContext) {
   if (!root) return;
   const dir = path.join(root.fsPath, ".codeatlas");
   const store: CardStore = createCardStore(dir);
+  const folderStore: FolderStore = createFolderStore(dir);
   const changed = new vscode.EventEmitter<void>();
 
   let units: Unit[] = [];
@@ -59,6 +64,14 @@ export function activate(ctx: vscode.ExtensionContext) {
     onAsk: (id) => void vscode.commands.executeCommand("codeatlas.ask", id),
     onPaste: (id) => void vscode.commands.executeCommand("codeatlas.paste", id),
     onJump: jumpToUnit,
+    onExplainMissing: async (unitIds) => {
+      const pending = unitIds
+        .map((id) => units.find((x) => x.id === id))
+        .filter((u): u is Unit => !!u);
+      if (pending.length > 0) {
+        await dispatchBatchPrompt(pending, `Explain each of these ${pending.length} functions in the execution flow, writing one JSON card per path:`);
+      }
+    },
     onFollowUp: async (id, question) => {
       const u = units.find((x) => x.id === id);
       if (!u) return;
@@ -80,9 +93,15 @@ export function activate(ctx: vscode.ExtensionContext) {
 
   const nonClassUnits = () => units.filter((u) => u.kind !== "class");
 
+  const getFolderStatus = (folderPath: string) => {
+    const hit = folderStore.get(folderPath, units);
+    return hit ? { role: hit.card.role, stale: hit.status === "stale" } : undefined;
+  };
+
   const explorer = new ExplorerProvider({
     getUnits: nonClassUnits,
     getStatus: getUnitStatus,
+    getFolderStatus,
   });
 
   const applyFilter = (f: ExplorerFilter) => {
@@ -103,6 +122,10 @@ export function activate(ctx: vscode.ExtensionContext) {
     getUnits: nonClassUnits,
     getGraph: () => graph,
     getCard: (u) => store.get(u),
+    getFolderCard: (folderPath) => {
+      const hit = folderStore.get(folderPath, units);
+      return hit ? { role: hit.card.role, status: hit.status } : undefined;
+    },
     getStatus: getUnitStatus,
     getTrail: () => trailIds.map((id) => units.find((u) => u.id === id)).filter((u): u is Unit => !!u),
     getFilter: () => explorer.getFilter(),
@@ -113,8 +136,15 @@ export function activate(ctx: vscode.ExtensionContext) {
     onSetFilter: applyFilter,
     onAsk: (id) => void vscode.commands.executeCommand("codeatlas.ask", id),
     onInspect: (id) => void vscode.commands.executeCommand("codeatlas.inspect", id),
+    onTraceFlow: (id) => {
+      if (!consented()) return;
+      trailIds = [id, ...trailIds.filter((x) => x !== id)].slice(0, 12);
+      inspector.open(id, true, "flow");
+      hud.refresh();
+    },
     onJump: jumpToUnit,
     onExplainFile: (filePath) => void vscode.commands.executeCommand("codeatlas.explainFile", filePath),
+    onExplainFolder: (folderPath) => void vscode.commands.executeCommand("codeatlas.explainFolder", folderPath),
     onExplainTopHubs: () => void vscode.commands.executeCommand("codeatlas.explainTopHubs"),
   });
 
@@ -168,7 +198,7 @@ export function activate(ctx: vscode.ExtensionContext) {
   };
 
   async function reindex() {
-    const files = (await vscode.workspace.findFiles("**/*.{ts,tsx,js,jsx,mjs,py}", IGNORE, MAX_FILES))
+    const files = (await vscode.workspace.findFiles("**/*.{ts,tsx,js,jsx,mjs,py,sql}", IGNORE, MAX_FILES))
       .filter((u) => !SECRET.test(u.fsPath));
     const all: Unit[] = [];
     for (const f of files) {
@@ -266,6 +296,29 @@ export function activate(ctx: vscode.ExtensionContext) {
         return void vscode.window.showInformationMessage(`CodeAtlas: all functions in ${path.basename(targetPath)} already have fresh cards.`);
       }
       await dispatchBatchPrompt(pending, `Explain each of these ${pending.length} functions in ${targetPath}, writing one JSON card per path:`);
+    }),
+
+    vscode.commands.registerCommand("codeatlas.explainFolder", async (node?: FolderNode | string) => {
+      if (!(await enable())) return;
+      await ensureIndex();
+      const targetFolder =
+        node instanceof FolderNode
+          ? node.folder.path
+          : typeof node === "string"
+            ? node
+            : vscode.window.activeTextEditor
+              ? path.posix.dirname(path.relative(root.fsPath, vscode.window.activeTextEditor.document.uri.fsPath).replace(/\\/g, "/"))
+              : undefined;
+      if (!targetFolder || targetFolder === ".") return;
+      const summaries = new Map<string, string>();
+      for (const u of units) {
+        const hit = store.get(u);
+        if (hit) summaries.set(u.id, hit.card.summary);
+      }
+      const { prompt } = buildFolderPrompt(targetFolder, units, graph, summaries);
+      mkdirSync(path.join(dir, "inbox"), { recursive: true });
+      lastPrompt = prompt;
+      await dispatchPromptToAi(prompt);
     }),
 
     vscode.commands.registerCommand("codeatlas.explainTopHubs", async () => {
@@ -407,8 +460,10 @@ export function activate(ctx: vscode.ExtensionContext) {
     if (!consented()) return;
     await ensureIndex();
     const res = ingestInbox({ dir, units, store });
-    if (res.accepted.length) notifyChange();
-    if (res.rejected.length) void vscode.window.showWarningMessage(`CodeAtlas: ${res.rejected.length} card(s) rejected, see .codeatlas/rejected (${res.rejected[0]!.error}).`);
+    const folderRes = ingestFolderInbox({ dir, units, store: folderStore });
+    if (res.accepted.length || folderRes.accepted.length) notifyChange();
+    const rejected = [...res.rejected, ...folderRes.rejected];
+    if (rejected.length) void vscode.window.showWarningMessage(`CodeAtlas: ${rejected.length} card(s) rejected, see .codeatlas/rejected (${rejected[0]!.error}).`);
   };
   watcher.onDidCreate(ingest); watcher.onDidChange(ingest);
   ctx.subscriptions.push(watcher);

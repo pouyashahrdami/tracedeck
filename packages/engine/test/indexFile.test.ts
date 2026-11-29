@@ -53,4 +53,25 @@ describe("indexFile", () => {
     expect(units.map((u) => u.qualifiedName).sort()).toEqual(["Repo", "Repo.save", "top"]);
     expect(units.find((u) => u.name === "top")!.calls).toEqual(["helper"]);
   });
+
+  it("captures Python decorators, async defs, and __main__ entrypoints", async () => {
+    const py = [
+      `@app.get("/items")`,
+      `async def list_items(limit: int = 10) -> list:`,
+      `    return fetch_items(limit)`,
+      ``,
+      `if __name__ == "__main__":`,
+      `    main()`,
+    ].join("\n");
+    const units = await indexFile({ path: "app.py", source: py, lang: "python" });
+    const listItems = units.find((u) => u.name === "list_items")!;
+    expect(listItems).toBeDefined();
+    expect(listItems.decorators).toEqual([`@app.get("/items")`]);
+    expect(listItems.calls).toEqual(["fetch_items"]);
+
+    const mainEntry = units.find((u) => u.name === "__main__")!;
+    expect(mainEntry).toBeDefined();
+    expect(mainEntry.exported).toBe(true);
+    expect(mainEntry.calls).toEqual(["main"]);
+  });
 });

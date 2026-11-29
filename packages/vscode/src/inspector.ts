@@ -6,8 +6,10 @@ import {
   buildSubgraph,
   computeSignals,
   scoreCriticality,
+  traceFlow,
   type CardHit,
   type FileSubgraph,
+  type FlowTrace,
   type Graph,
   type Subgraph,
   type Unit,
@@ -22,6 +24,7 @@ export interface InspectorCallbacks {
   onPaste(unitId: string): void;
   onFollowUp(unitId: string, question: string): void;
   onJump(unit: Unit): void;
+  onExplainMissing?(unitIds: string[]): void;
 }
 
 export type WebviewMessage =
@@ -31,7 +34,9 @@ export type WebviewMessage =
   | { type: "back" }
   | { type: "forward" }
   | { type: "setDepth"; depth: 1 | 2 }
-  | { type: "setGraphMode"; mode: "unit" | "file" }
+  | { type: "setGraphMode"; mode: "unit" | "file" | "flow" }
+  | { type: "setFlowDirection"; direction: "downstream" | "upstream" }
+  | { type: "explainMissingFlow" }
   | { type: "ask" }
   | { type: "paste" }
   | { type: "followUp"; question: string };
@@ -41,7 +46,8 @@ export class InspectorController implements vscode.Disposable {
   private history: string[] = [];
   private cursor = -1;
   private depth: 1 | 2 = 1;
-  private graphMode: "unit" | "file" = "unit";
+  private graphMode: "unit" | "file" | "flow" = "unit";
+  private flowDirection: "downstream" | "upstream" = "downstream";
 
   constructor(private readonly cb: InspectorCallbacks) {}
 
@@ -63,7 +69,8 @@ export class InspectorController implements vscode.Disposable {
     this.refresh();
   }
 
-  open(unitId: string, pushHistory = true) {
+  open(unitId: string, pushHistory = true, mode?: "unit" | "file" | "flow") {
+    if (mode) this.graphMode = mode;
     if (pushHistory && this.currentUnitId !== unitId) {
       this.history = this.history.slice(0, this.cursor + 1);
       this.history.push(unitId);
@@ -111,8 +118,25 @@ export class InspectorController implements vscode.Disposable {
             this.refresh();
             break;
           case "setGraphMode":
-            this.graphMode = msg.mode === "file" ? "file" : "unit";
+            this.graphMode = msg.mode === "file" ? "file" : msg.mode === "flow" ? "flow" : "unit";
             this.refresh();
+            break;
+          case "setFlowDirection":
+            this.flowDirection = msg.direction === "upstream" ? "upstream" : "downstream";
+            this.refresh();
+            break;
+          case "explainMissingFlow":
+            if (current && this.cb.onExplainMissing) {
+              const graph = this.cb.getGraph();
+              const flow = traceFlow(graph, current, { direction: this.flowDirection });
+              const missing = [...new Set(flow.steps.map((s) => s.unit))]
+                .filter((u) => {
+                  const hit = this.cb.getCard(u);
+                  return !hit || hit.status === "stale";
+                })
+                .map((u) => u.id);
+              if (missing.length > 0) this.cb.onExplainMissing(missing);
+            }
             break;
           case "ask":
             if (current) this.cb.onAsk(current);
@@ -137,14 +161,17 @@ export class InspectorController implements vscode.Disposable {
     const sub = buildSubgraph(this.currentUnitId, graph, this.depth);
     if (!sub) return;
     const fileSub = this.graphMode === "file" ? buildFileGraph(sub.center.path, graph, this.depth) : undefined;
+    const flow = this.graphMode === "flow" ? traceFlow(graph, this.currentUnitId, { direction: this.flowDirection }) : undefined;
     const hit = this.cb.getCard(sub.center);
     this.panel.title = `CodeAtlas: ${sub.center.name}`;
-    this.panel.webview.html = renderHtml(sub, fileSub, graph, hit, {
+    this.panel.webview.html = renderHtml(sub, fileSub, flow, graph, hit, {
       canBack: this.cursor > 0,
       canForward: this.cursor < this.history.length - 1,
       depth: this.depth,
       graphMode: this.graphMode,
+      flowDirection: this.flowDirection,
       aiLabel: AI_TARGET_LABELS[getConfiguredAiTarget()],
+      getCard: (u) => this.cb.getCard(u),
     });
   }
 
@@ -157,13 +184,16 @@ interface ViewState {
   canBack: boolean;
   canForward: boolean;
   depth: 1 | 2;
-  graphMode: "unit" | "file";
+  graphMode: "unit" | "file" | "flow";
+  flowDirection: "downstream" | "upstream";
   aiLabel: string;
+  getCard(unit: Unit): CardHit | undefined;
 }
 
 function renderHtml(
   sub: Subgraph,
   fileSub: FileSubgraph | undefined,
+  flow: FlowTrace | undefined,
   graph: Graph,
   hit: CardHit | undefined,
   state: ViewState,
@@ -183,9 +213,11 @@ function renderHtml(
   }
 
   const graphHtml =
-    state.graphMode === "file" && fileSub
-      ? renderFileGraphSvg(fileSub, state.depth)
-      : renderGraphSvg(sub, graph, relationNotes, state.depth);
+    state.graphMode === "flow" && flow
+      ? renderFlowHtml(flow, state.getCard)
+      : state.graphMode === "file" && fileSub
+        ? renderFileGraphSvg(fileSub, state.depth)
+        : renderGraphSvg(sub, graph, relationNotes, state.depth);
 
   const inputsHtml = renderInputs(u, card, sub, linkify);
   const outputsHtml = renderOutputs(u, card, linkify);
@@ -216,6 +248,11 @@ function renderHtml(
     --low: var(--vscode-charts-green, #3fb950);
   }
   * { box-sizing: border-box; }
+  .tag {
+    display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 999px;
+    background: var(--badge-bg); color: var(--badge-fg);
+  }
+  .empty { font-size: 12px; color: var(--muted); padding: 8px 0; }
   body {
     margin: 0; padding: 0;
     font-family: var(--vscode-font-family);
@@ -347,12 +384,18 @@ function renderHtml(
 
     <div class="section">
       <div class="section-head">
-        <span>Reference &amp; Connection Graph</span>
+        <span>${state.graphMode === "flow" ? "Execution Flow" : "Reference &amp; Connection Graph"}</span>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           <button class="btn" id="modeUnit" ${state.graphMode === "unit" ? 'style="border-color:var(--link)"' : ""}>Function Graph</button>
           <button class="btn" id="modeFile" ${state.graphMode === "file" ? 'style="border-color:var(--link)"' : ""}>File Graph</button>
-          <button class="btn" id="depth1" ${state.depth === 1 ? 'style="border-color:var(--link)"' : ""}>1-hop</button>
-          <button class="btn" id="depth2" ${state.depth === 2 ? 'style="border-color:var(--link)"' : ""}>2-hop</button>
+          <button class="btn" id="modeFlow" ${state.graphMode === "flow" ? 'style="border-color:var(--link)"' : ""}>Flow</button>
+          ${
+            state.graphMode === "flow"
+              ? `<button class="btn" id="flowDown" ${state.flowDirection === "downstream" ? 'style="border-color:var(--link)"' : ""}>Downstream</button>
+                 <button class="btn" id="flowUp" ${state.flowDirection === "upstream" ? 'style="border-color:var(--link)"' : ""}>Upstream</button>`
+              : `<button class="btn" id="depth1" ${state.depth === 1 ? 'style="border-color:var(--link)"' : ""}>1-hop</button>
+                 <button class="btn" id="depth2" ${state.depth === 2 ? 'style="border-color:var(--link)"' : ""}>2-hop</button>`
+          }
         </div>
       </div>
       <div class="graph-wrap">${graphHtml}</div>
@@ -435,6 +478,10 @@ function renderHtml(
     bind("paste", () => vscode.postMessage({ type: "paste" }));
     bind("modeUnit", () => vscode.postMessage({ type: "setGraphMode", mode: "unit" }));
     bind("modeFile", () => vscode.postMessage({ type: "setGraphMode", mode: "file" }));
+    bind("modeFlow", () => vscode.postMessage({ type: "setGraphMode", mode: "flow" }));
+    bind("flowDown", () => vscode.postMessage({ type: "setFlowDirection", direction: "downstream" }));
+    bind("flowUp", () => vscode.postMessage({ type: "setFlowDirection", direction: "upstream" }));
+    bind("explainMissingFlow", () => vscode.postMessage({ type: "explainMissingFlow" }));
     bind("depth1", () => vscode.postMessage({ type: "setDepth", depth: 1 }));
     bind("depth2", () => vscode.postMessage({ type: "setDepth", depth: 2 }));
     document.querySelectorAll("[data-unit]").forEach((el) => {
@@ -672,6 +719,53 @@ function renderFileGraphSvg(fileSub: FileSubgraph, depth: 1 | 2): string {
     },
   );
   return renderLayeredSvg(cols, fileSub.center, fileSub.edges);
+}
+
+function renderFlowHtml(flow: FlowTrace, getCard: (u: Unit) => CardHit | undefined): string {
+  const uniqueUnits = new Map<string, Unit>();
+  for (const step of flow.steps) uniqueUnits.set(step.unit.id, step.unit);
+  const missingCount = [...uniqueUnits.values()].filter((u) => {
+    const hit = getCard(u);
+    return !hit || hit.status === "stale";
+  }).length;
+
+  const header = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap">
+    <span style="font-size:12px;color:var(--muted)">${flow.steps.length} step${flow.steps.length === 1 ? "" : "s"} (${flow.direction})${flow.truncated ? " · capped at 30" : ""}</span>
+    ${
+      missingCount > 0
+        ? `<button class="btn primary" id="explainMissingFlow">Explain Missing Steps (${missingCount})</button>`
+        : `<span style="font-size:11px;color:var(--low)">✓ All steps explained</span>`
+    }
+  </div>`;
+
+  const rows = flow.steps
+    .map((step, i) => {
+      const hit = getCard(step.unit);
+      const card = hit?.card;
+      const stale = hit?.status === "stale";
+      const effects = (card?.effects ?? []).slice(0, 3).map((e) => `<span class="tag">${esc(e)}</span>`).join("");
+      const status = !hit
+        ? `<span class="tag" style="color:var(--muted)">unexplained</span>`
+        : stale
+          ? `<span class="tag" style="color:var(--med)">stale</span>`
+          : "";
+      const cycleBadge = step.cycle ? `<span class="tag" style="color:var(--high)">cycle</span>` : "";
+      const summary = card
+        ? `<div style="font-size:12px;color:var(--muted);margin-top:2px">${esc(card.summary)}</div>`
+        : "";
+      return `<div style="margin-left:${step.depth * 18}px;padding:7px 10px;border-left:2px solid var(--border);margin-bottom:6px;background:rgba(128,128,128,0.04);border-radius:4px">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <span style="font-size:11px;color:var(--muted);min-width:18px">${i + 1}.</span>
+          <button class="rel-btn" data-unit-id="${esc(step.unit.id)}">${esc(step.unit.qualifiedName)}</button>
+          <span style="font-size:11px;color:var(--muted)">${esc(path.basename(step.unit.path))}:${step.unit.startLine + 1}</span>
+          ${cycleBadge}${status}${effects}
+        </div>
+        ${summary}
+      </div>`;
+    })
+    .join("");
+
+  return `<div style="padding:4px 2px">${header}${rows || '<div class="empty">No flow steps found.</div>'}</div>`;
 }
 
 export function truncate(s: string, max: number): string {

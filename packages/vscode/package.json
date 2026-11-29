@@ -11,6 +11,7 @@
     "onLanguage:typescript",
     "onLanguage:javascript",
     "onLanguage:python",
+    "onLanguage:sql",
     "onLanguage:typescriptreact",
     "onLanguage:javascriptreact",
     "onView:codeatlas.hud",
@@ -48,6 +49,7 @@
       { "command": "codeatlas.inspect", "title": "CodeAtlas: Open Inspector & Graph" },
       { "command": "codeatlas.ask", "title": "CodeAtlas: Ask AI to explain this function", "icon": "$(sparkle)" },
       { "command": "codeatlas.explainFile", "title": "CodeAtlas: Ask AI to explain file", "icon": "$(sparkle)" },
+      { "command": "codeatlas.explainFolder", "title": "CodeAtlas: Ask AI to explain folder", "icon": "$(sparkle)" },
       { "command": "codeatlas.explainTopHubs", "title": "CodeAtlas: Explain top hubs", "icon": "$(sparkle)" },
       { "command": "codeatlas.openChat", "title": "CodeAtlas: Open prompt in AI chat" },
       { "command": "codeatlas.pickAiTarget", "title": "CodeAtlas: Select AI Target" },
@@ -64,7 +66,8 @@
       ],
       "view/item/context": [
         { "command": "codeatlas.ask", "when": "view == codeatlas.explorer && viewItem == unit", "group": "inline" },
-        { "command": "codeatlas.explainFile", "when": "view == codeatlas.explorer && viewItem == file", "group": "inline" }
+        { "command": "codeatlas.explainFile", "when": "view == codeatlas.explorer && viewItem == file", "group": "inline" },
+        { "command": "codeatlas.explainFolder", "when": "view == codeatlas.explorer && viewItem == folder", "group": "inline" }
       ]
     }
   },

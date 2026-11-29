@@ -3,6 +3,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import {
   computeSignals,
+  detectEntryPoints,
   rankHubs,
   scoreCriticality,
   type Card,
@@ -23,6 +24,7 @@ export interface HudDeps {
   getUnits(): Unit[];
   getGraph(): Graph;
   getCard(unit: Unit): CardLookup | undefined;
+  getFolderCard?(folderPath: string): { role: string; status: "fresh" | "stale" } | undefined;
   getStatus(unit: Unit): UnitStatusInfo;
   getTrail(): Unit[];
   getFilter(): ExplorerFilter;
@@ -33,8 +35,10 @@ export interface HudDeps {
   onSetFilter(filter: ExplorerFilter): void;
   onAsk(unitId: string): void;
   onInspect(unitId: string): void;
+  onTraceFlow(unitId: string): void;
   onJump(unit: Unit): void;
   onExplainFile(filePath: string): void;
+  onExplainFolder?(folderPath: string): void;
   onExplainTopHubs(): void;
 }
 
@@ -73,10 +77,12 @@ export class SidebarHudProvider implements vscode.WebviewViewProvider {
           this.refresh();
         } else if (type === "ask" && typeof msg.id === "string") this.deps.onAsk(msg.id);
         else if (type === "inspect" && typeof msg.id === "string") this.deps.onInspect(msg.id);
+        else if (type === "traceFlow" && typeof msg.id === "string") this.deps.onTraceFlow(msg.id);
         else if (type === "jump" && typeof msg.id === "string") {
           const u = this.deps.getUnits().find((x) => x.id === msg.id);
           if (u) this.deps.onJump(u);
         } else if (type === "explainFile" && typeof msg.path === "string") this.deps.onExplainFile(msg.path);
+        else if (type === "explainFolder" && typeof msg.path === "string") this.deps.onExplainFolder?.(msg.path);
         else if (type === "explainTopHubs") this.deps.onExplainTopHubs();
       }),
       webviewView.onDidDispose(() => this.disposeView()),
@@ -142,10 +148,34 @@ export class SidebarHudProvider implements vscode.WebviewViewProvider {
       </div>
     `;
 
+    const ctx = this.deps.getActiveContext();
+    const folderStrip = ctx.filePath ? this.renderFolderStrip(ctx.filePath) : "";
     const nowViewing = this.renderNowViewing(units, graph);
     const tabs = this.renderTabs(graph);
 
-    return wrapHtml(`${header}${nowViewing}${tabs}`);
+    return wrapHtml(`${header}${folderStrip}${nowViewing}${tabs}`);
+  }
+
+  private renderFolderStrip(filePath: string): string {
+    const folderPath = path.posix.dirname(filePath.replace(/\\/g, "/"));
+    if (!folderPath || folderPath === ".") return "";
+    const info = this.deps.getFolderCard?.(folderPath);
+    const staleTag = info?.status === "stale" ? `<span class="stale-pill">Stale</span>` : "";
+    return `
+      <div class="section">
+        <div class="card">
+          <div class="row-between">
+            <span class="muted small">📁 ${esc(folderPath)}</span>
+            ${
+              !info || info.status === "stale"
+                ? `<button class="pill" data-act="explainFolder" data-path="${esc(folderPath)}">✨ Explain Folder</button>`
+                : ""
+            }
+          </div>
+          ${info ? `<div class="small mt8">${staleTag} ${esc(info.role)}</div>` : `<div class="muted small">No folder summary yet.</div>`}
+        </div>
+      </div>
+    `;
   }
 
   private renderNowViewing(units: Unit[], graph: Graph): string {
@@ -197,7 +227,7 @@ export class SidebarHudProvider implements vscode.WebviewViewProvider {
             ${body}
             ${relChips(callers, "In")}
             ${relChips(callees, "Out")}
-            <div class="actions">${primaryBtn}${secondaryBtn}</div>
+            <div class="actions">${primaryBtn}${secondaryBtn}<button class="btn" data-act="traceFlow" data-id="${esc(u.id)}">Trace Flow</button></div>
           </div>
         </div>
       `;
@@ -239,7 +269,7 @@ export class SidebarHudProvider implements vscode.WebviewViewProvider {
     return `
       <div class="section">
         <div class="section-label">NOW VIEWING</div>
-        <div class="card muted small">Place your cursor inside a function in a TS, JS, or Python file to see its live summary and call connections.</div>
+        <div class="card muted small">Place your cursor inside a function in a TS, JS, Python, or SQL file to see its live summary and call connections.</div>
       </div>
     `;
   }
@@ -249,6 +279,26 @@ export class SidebarHudProvider implements vscode.WebviewViewProvider {
     let body = "";
 
     if (startTab) {
+      const entries = detectEntryPoints(graph, this.deps.getUnits(), 5);
+      const entryHtml = entries.length
+        ? `<div class="section-label mt8">ENTRY POINTS</div>
+           <div class="hub-list mb8">${entries
+             .map(
+               (e) => `
+               <div class="hub-card">
+                 <div class="row-between">
+                   <button class="hub-title" data-act="jump" data-id="${esc(e.unit.id)}">
+                     <span class="pill">${esc(e.reason)}</span>
+                     <strong>${esc(e.unit.name)}</strong>
+                   </button>
+                   <button class="icon-btn" data-act="traceFlow" data-id="${esc(e.unit.id)}" title="Trace Flow">⤳</button>
+                 </div>
+                 <div class="muted small">${esc(path.basename(e.unit.path))}:${e.unit.startLine + 1}</div>
+               </div>`,
+             )
+             .join("")}</div>`
+        : "";
+
       const hubs = rankHubs(graph, 10);
       const hasPending = hubs.some((h) => this.deps.getStatus(h.unit).status !== "explained");
       const items = hubs.length
@@ -274,6 +324,7 @@ export class SidebarHudProvider implements vscode.WebviewViewProvider {
         : `<div class="muted small">No cross-unit call hubs indexed yet.</div>`;
 
       body = `
+        ${entryHtml}
         ${hasPending ? `<button class="btn full mb8" data-msg="explainTopHubs">✨ Explain Top Unexplained Hubs</button>` : ""}
         <div class="hub-list">${items}</div>
       `;

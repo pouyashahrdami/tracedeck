@@ -22,3 +22,22 @@ export { synthesizeCard, parseCard, buildPrompt, buildFollowUpPrompt, type Synth
 export { ingestInbox, unitKey, type IngestInput, type IngestResult } from "./ingest.js";
 export { createCardStore, type CardStore, type CardHit, type StoredCard } from "./store.js";
 export { explainFile, type ExplainFileInput, type ExplainResult } from "./explainFile.js";
+export {
+  detectEntryPoints,
+  traceFlow,
+  type EntryPoint,
+  type FlowStep,
+  type FlowTrace,
+} from "./flow.js";
+export {
+  buildFolderPrompt,
+  computeFolderFingerprint,
+  createFolderStore,
+  folderKey,
+  ingestFolderInbox,
+  parseFolderCard,
+  type FolderCard,
+  type FolderCardHit,
+  type FolderStore,
+  type StoredFolderCard,
+} from "./folderCard.js";
