@@ -1,0 +1,126 @@
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { run } from "../src/cliRun.js";
+
+const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "ignore" });
+const put = (root: string, rel: string, text: string) => {
+  mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+  writeFileSync(path.join(root, rel), text);
+};
+
+let tmp: string;
+let repo: string;
+beforeEach(() => {
+  tmp = realpathSync(mkdtempSync(path.join(tmpdir(), "td-cli-")));
+  repo = path.join(tmp, "repo");
+  mkdirSync(repo);
+  sh(repo, "init", "-q");
+  sh(repo, "config", "user.email", "t@t.t");
+  sh(repo, "config", "user.name", "t");
+  put(repo, "billing/pay.ts", 'export function pay() { fetch("/charge"); }\n');
+  put(repo, "app/main.ts", "export function main() { pay(); }\nexport function save() {}\n");
+  put(repo, "app/other.ts", "export function save() {}\n");
+  sh(repo, "add", ".");
+  sh(repo, "commit", "-qm", "init");
+});
+afterEach(() => rmSync(tmp, { recursive: true, force: true }));
+
+const cli = (argv: string[], cwd = repo, env: Record<string, string> = {}) => run(argv, cwd, env);
+
+describe("blast", () => {
+  it("prints markdown and structured JSON", async () => {
+    const md = await cli(["blast", "pay"]);
+    expect(md.code).toBe(0);
+    expect(md.out).toContain("main");
+    const j = JSON.parse((await cli(["blast", "pay", "--json"])).out);
+    expect(j.target.id).toBe("billing/pay.ts#pay");
+    expect(j.entryPoints.map((e: { id: string }) => e.id)).toContain("app/main.ts#main");
+    expect(j.sensitive.network).toBeDefined();
+  });
+
+  it("fails clearly on unknown, ambiguous, malformed and non-repo input", async () => {
+    expect((await cli(["blast", "nope"])).code).toBe(1);
+    const amb = await cli(["blast", "save"]);
+    expect(amb.code).toBe(2);
+    expect(amb.err).toContain("app/main.ts#save");
+    expect(amb.err).toContain("app/other.ts#save");
+    expect((await cli(["blast"])).code).toBe(2);
+    expect((await cli(["blast", "pay", "--bogus"])).code).toBe(2);
+    expect((await cli(["blast", "pay", "--root"])).code).toBe(2);
+    expect((await cli(["review", "--check"])).code).toBe(2);
+    expect((await cli(["blast", "pay"], tmp)).code).toBe(1);
+  });
+
+  it("notices edits after the cache was written", async () => {
+    await cli(["blast", "pay"]);
+    put(repo, "app/late.ts", "export function late() { pay(); }\n");
+    const j = JSON.parse((await cli(["blast", "pay", "--json"])).out);
+    expect(j.files).toContain("app/late.ts");
+  });
+});
+
+describe("review", () => {
+  it("ranks modified and untracked functions, whatever the git diff prefix config", async () => {
+    sh(repo, "config", "diff.mnemonicPrefix", "true");
+    put(repo, "billing/pay.ts", 'export function pay() { fetch("/other"); }\n');
+    put(repo, "billing/fresh.ts", 'export function fresh() { fetch("/new"); }\n');
+    const r = await cli(["review"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("`pay`");
+    expect(r.out).toContain("`fresh`");
+  });
+
+  it("--scope flags and --check fails on edits outside the goal", async () => {
+    put(repo, "billing/pay.ts", 'export function pay() { fetch("/other"); }\n');
+    put(repo, "app/other.ts", "export function save() { return 1; }\n");
+    const bad = await cli(["review", "--scope", "billing", "--check"]);
+    expect(bad.code).toBe(3);
+    expect(bad.err).toContain("app/other.ts");
+    expect(bad.out).toContain("outside scope");
+    sh(repo, "checkout", "--", "app/other.ts");
+    expect((await cli(["review", "--scope", "./billing/", "--check"])).code).toBe(0);
+  });
+
+  it("reports a repo with no commits instead of a raw git error", async () => {
+    const empty = path.join(tmp, "empty");
+    mkdirSync(empty);
+    sh(empty, "init", "-q");
+    const r = await cli(["review"], empty);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("no commits");
+  });
+});
+
+describe("roots, worktrees and parallel callers", () => {
+  it("a workspace below the git root shares one index through TRACEDECK_ROOT", async () => {
+    const ws = path.join(repo, "app");
+    const env = { TRACEDECK_ROOT: ws };
+    const j = JSON.parse((await cli(["blast", "main", "--json"], path.join(ws), env)).out);
+    expect(j.target.id).toBe("main.ts#main"); // ids relative to the workspace, as the editor writes them
+    expect(readdirSync(path.join(ws, ".tracedeck"))).toContain("units.json");
+    expect(() => readdirSync(path.join(repo, ".tracedeck"))).toThrow();
+  });
+
+  it("a subagent in a git worktree sees its own checkout, not the editor's", async () => {
+    const wt = path.join(tmp, "wt");
+    sh(repo, "worktree", "add", "-q", "-b", "agent", wt);
+    put(wt, "billing/pay.ts", 'export function pay() { fetch("/changed"); }\nexport function onlyInWorktree() {}\n');
+    const env = { TRACEDECK_ROOT: repo }; // what the launcher sets
+    const j = JSON.parse((await cli(["blast", "onlyInWorktree", "--json"], wt, env)).out);
+    expect(j.target.path).toBe("billing/pay.ts");
+    expect((await cli(["blast", "onlyInWorktree"], repo, env)).code).toBe(1);
+    const r = await cli(["review", "--scope", "billing", "--check"], wt, env);
+    expect(r.code).toBe(0);
+  });
+
+  it("parallel runs agree and leave one valid cache and no temp files", async () => {
+    const results = await Promise.all(Array.from({ length: 12 }, () => cli(["blast", "pay", "--json"])));
+    expect(new Set(results.map((r) => r.out)).size).toBe(1);
+    expect(results.every((r) => r.code === 0)).toBe(true);
+    expect(readdirSync(path.join(repo, ".tracedeck"))).toEqual(["units.json"]);
+    expect(() => JSON.parse(readFileSync(path.join(repo, ".tracedeck", "units.json"), "utf8"))).not.toThrow();
+  });
+});

@@ -203,7 +203,7 @@ export function activate(ctx: vscode.ExtensionContext) {
       mkdirSync(bin, { recursive: true });
       const launcher = path.join(bin, "tracedeck");
       const q = (v: string) => `'${v.replace(/'/g, `'\\''`)}'`; // POSIX single-quote; JSON.stringify would still let $ and backticks expand
-      writeFileSync(launcher, `#!/bin/sh\nexec node ${q(path.join(ctx.extensionPath, "dist", "cli.js"))} "$@" --root ${q(root!.fsPath)}\n`);
+      writeFileSync(launcher, `#!/bin/sh\nTRACEDECK_ROOT=${q(root!.fsPath)} exec node ${q(path.join(ctx.extensionPath, "dist", "cli.js"))} "$@"\n`);
       chmodSync(launcher, 0o755);
     } catch (err) {
       log.appendLine(`could not write CLI launcher: ${err instanceof Error ? err.message : err}`);

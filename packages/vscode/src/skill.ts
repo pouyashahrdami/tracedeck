@@ -8,7 +8,13 @@ description: Explain a function for the TraceDeck VS Code extension, and check w
 # TraceDeck
 
 ## Before editing risky code
-Run \`.tracedeck/bin/tracedeck blast <function>\` (add \`--json\` for structured output). It lists everything that calls the function, the entry points it reaches, and the database, network, payment, auth or exec code on the path. \`<function>\` is a name, \`Class.method\`, or \`path#name\`; an ambiguous name prints the ids to choose from. After your edits, \`.tracedeck/bin/tracedeck review\` ranks your uncommitted changes by risk. The launcher exists once the extension has indexed the project.
+Run \`.tracedeck/bin/tracedeck blast <function>\` (add \`--json\` for structured output). It lists everything that calls the function, the entry points it reaches, and the database, network, payment, auth or exec code on the path. \`<function>\` is a name, \`Class.method\`, or \`path#name\`; an ambiguous name prints the ids to choose from (exit 2).
+
+## Checking your work against the goal
+When you finish, run \`.tracedeck/bin/tracedeck review --scope <folder> --check\`, where \`<folder>\` is the folder the task was meant to touch. It ranks your uncommitted changes (new files included) by risk and exits 3 if any changed function is outside the folder: undo that edit or tell the user why it was needed. Without \`--scope --check\` it only lists.
+
+## Subagents and git worktrees
+\`.tracedeck/\` is git-ignored, so a worktree checkout does not have the launcher. Use the main checkout's: \`"$(git rev-parse --git-common-dir)/../.tracedeck/bin/tracedeck"\`. It still indexes the worktree you run it from, so you see your own edits. Parallel runs are safe. The launcher exists once the extension has indexed the project.
 
 ## Writing a card
 

@@ -26,7 +26,7 @@ export function loadUnitCache(dir: string, tag: string): UnitCache {
 export function saveUnitCache(dir: string, cache: UnitCache, tag: string): void {
   mkdirSync(dir, { recursive: true });
   const file = path.join(dir, "units.json");
-  const tmp = `${file}.${process.pid}.tmp`;
+  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`; // unique per writer: subagents run in parallel
   try {
     writeFileSync(tmp, JSON.stringify({ format: FORMAT, tag, files: Object.fromEntries(cache) }));
     renameSync(tmp, file);
