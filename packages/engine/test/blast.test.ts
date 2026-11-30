@@ -59,3 +59,14 @@ describe("new sensitive tags", () => {
     expect(tags.c).not.toContain("exec");
   });
 });
+
+describe("tour", () => {
+  it("lists entry points, hubs and risky units in order", async () => {
+    const { buildTourMarkdown } = await import("../src/index.js");
+    const g = await graphOf(SRC);
+    const md = buildTourMarkdown(g, g.units, (u) => (u.name === "main" ? "boots the app" : undefined));
+    expect(md.indexOf("## 1. Where execution starts")).toBeLessThan(md.indexOf("## 2. What everything leans on"));
+    expect(md).toContain("`main` (a.ts:1): boots the app");
+    expect(md).toContain("## 4. Where the code lives");
+  });
+});

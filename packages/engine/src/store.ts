@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync, existsSync, renameSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, existsSync, renameSync, statSync } from "node:fs";
 import path from "node:path";
 import type { Card } from "./card.js";
 import type { Unit } from "./types.js";
@@ -23,10 +23,17 @@ export interface CardStore {
 /** File-backed store: `<dir>/cards.json`, keyed by unit id. */
 export function createCardStore(dir: string, onCorrupt?: (backup: string, err: unknown) => void): CardStore {
   const file = path.join(dir, "cards.json");
+  // Re-parsing the whole file per unit makes big repos crawl; reuse the parse until the file changes on disk.
+  let cached: { sig: string; data: Record<string, StoredCard> } | undefined;
   const read = (): Record<string, StoredCard> => {
     if (!existsSync(file)) return {};
     try {
-      return JSON.parse(readFileSync(file, "utf8"));
+      const st = statSync(file);
+      const sig = `${st.mtimeMs}:${st.size}`;
+      if (cached?.sig === sig) return cached.data;
+      const data = JSON.parse(readFileSync(file, "utf8")) as Record<string, StoredCard>;
+      cached = { sig, data };
+      return data;
     } catch (err) {
       // Keep the unreadable file for recovery and start empty instead of crashing every caller.
       const backup = `${file}.bad`;
@@ -42,7 +49,7 @@ export function createCardStore(dir: string, onCorrupt?: (backup: string, err: u
       return { ...stored, status: stored.bodyHash === unit.bodyHash ? "fresh" : "stale" };
     },
     put(unit, card, meta) {
-      const all = read();
+      const all = { ...read() };
       all[unit.id] = { card, bodyHash: unit.bodyHash, model: meta.model, createdAt: new Date().toISOString() };
       mkdirSync(dir, { recursive: true });
       const tmp = `${file}.tmp`;
