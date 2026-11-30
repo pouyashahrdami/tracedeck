@@ -46,6 +46,17 @@ describe("CardStore", () => {
     expect(existsSync(path.join(dir, "cards.json"))).toBe(true);
     expect(JSON.parse(readFileSync(path.join(dir, "cards.json"), "utf8"))["a.ts#f"].bodyHash).toBe("h1");
   });
+
+  it("putBatch persists multiple cards in a single write", () => {
+    const store = createCardStore(dir);
+    store.putBatch!([
+      { unit: { id: "a.ts#f1", bodyHash: "h1" }, card, meta: { model: "fake" } },
+      { unit: { id: "a.ts#f2", bodyHash: "h2" }, card, meta: { model: "fake" } },
+    ]);
+    const reloaded = createCardStore(dir);
+    expect(reloaded.get({ id: "a.ts#f1", bodyHash: "h1" })?.status).toBe("fresh");
+    expect(reloaded.get({ id: "a.ts#f2", bodyHash: "h2" })?.status).toBe("fresh");
+  });
 });
 
 describe("CardStore corruption", () => {

@@ -3,6 +3,7 @@ import path from "node:path";
 import {
   blastRadius,
   computeSignals,
+  estimateComplexity,
   scoreCriticality,
   traceFlow,
   verifyCard,
@@ -25,6 +26,7 @@ export interface DockState {
   flowDirection: "downstream" | "upstream";
   canBack: boolean;
   canForward: boolean;
+  pinned?: boolean;
   aiLabel: string;
   getCard(unit: Unit): CardHit | undefined;
 }
@@ -43,6 +45,7 @@ const ICON = {
   file: `<path d="M4 2h5l3.5 3.5V14H4z"/><path d="M9 2v3.5h3.5"/>`,
   graph: `<circle cx="3.5" cy="8" r="1.8"/><circle cx="12.5" cy="3.8" r="1.8"/><circle cx="12.5" cy="12.2" r="1.8"/><path d="M5.1 7.2l5.8-2.6M5.1 8.8l5.8 2.6"/>`,
   send: `<path d="M2.5 8l11-5-4 11-2-4.5z"/>`,
+  pin: `<path d="M5.5 3h5l-.8 4 1.8 2v1H8.5v3.5l-.5.5-.5-.5V10H4.5V9l1.8-2z"/>`,
 } as const;
 export const icon = (n: keyof typeof ICON) => `<svg class="i" viewBox="0 0 16 16" aria-hidden="true">${ICON[n]}</svg>`;
 
@@ -94,6 +97,24 @@ export function renderReach(graph: Graph, u: Unit): string {
   return `<details class="more" open><summary>Reaches</summary>${entries}${sens}</details>`;
 }
 
+function renderComplexity(u: Unit): string {
+  const c = estimateComplexity(u);
+  if (c.estimatedTime === "O(1)" && c.estimatedSpace === "O(1)" && c.perfFlags.length === 0) return "";
+  const flags = c.perfFlags.length ? ` · ${c.perfFlags.map(esc).join(", ")}` : "";
+  return `<div class="dim small"><b>Complexity:</b> ${esc(c.estimatedTime)} time, ${esc(c.estimatedSpace)} space${flags}</div>`;
+}
+
+function renderNeighbors(graph: Graph, u: Unit): string {
+  const callers = graph.callersOf(u.id);
+  const callees = graph.calleesOf(u.id);
+  if (callers.length === 0 && callees.length === 0) return "";
+  const link = (x: Unit) => `<button class="link" data-act="select" data-id="${esc(x.id)}" data-unit-id="${esc(x.id)}" title="${esc(x.path)}:${x.startLine + 1}">${esc(x.name)}</button>`;
+  const list = (us: Unit[]) => us.slice(0, 6).map(link).join(", ") + (us.length > 6 ? ` +${us.length - 6} more` : "");
+  const cIn = callers.length ? `<div class="small"><b>Callers (${callers.length}):</b> ${list(callers)}</div>` : "";
+  const cOut = callees.length ? `<div class="small"><b>Callees (${callees.length}):</b> ${list(callees)}</div>` : "";
+  return `<div class="neighbors">${cIn}${cOut}</div>`;
+}
+
 function renderBrief(s: DockState, u: Unit): string {
   const { graph, hit } = s;
   const crit = describeRisk(graph, u);
@@ -111,10 +132,12 @@ function renderBrief(s: DockState, u: Unit): string {
   return `<div class="pane">
     <div class="name"><span class="mono title">${esc(u.qualifiedName)}</span><button class="link small" data-act="jump">${esc(path.basename(u.path))}:${u.startLine + 1}</button></div>
     <div class="risk risk-${crit.level}">${icon("blast")}<span><b>${esc(risk.lead)}</b> ${esc(risk.rest)}</span></div>
+    ${renderComplexity(u)}
     ${card ? `<p>${esc(card.summary)}</p>` : `<p class="dim">Not explained yet. Ask your AI to write a card, or explore the graph.</p>`}
     ${card?.effects?.length ? `<div class="dim small">Effects: ${card.effects.map(esc).join(", ")}</div>` : ""}
     ${(card?.gotchas ?? []).slice(0, 2).map((g) => `<div class="callout">${icon("stale")}<span>${esc(g)}</span></div>`).join("")}
     ${renderUnverified(card, u, graph)}
+    ${renderNeighbors(graph, u)}
     ${renderReach(graph, u)}
     ${hit?.status === "stale" ? `<div class="dim small">Code changed since this was explained.</div>` : ""}
     <div class="acts">
@@ -160,7 +183,7 @@ export function renderDock(s: DockState): string {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
 <style nonce="${nonce}">${DOCK_CSS}</style></head><body data-key="${esc(u?.id ?? "")}|${s.tab}${s.flowDirection}">
 <div class="top"><div class="tabs" role="tablist">${tabs}</div>
-  <span class="nav"><button class="ibtn" data-act="back" title="Back" ${s.canBack ? "" : "disabled"}>${icon("back")}</button><button class="ibtn" data-act="forward" title="Forward" ${s.canForward ? "" : "disabled"}>${icon("fwd")}</button></span></div>
+  <span class="nav"><button class="ibtn" data-act="pin" aria-pressed="${Boolean(s.pinned)}" title="${s.pinned ? "Unpin from this function" : "Pin to this function (ignore cursor moves)"}">${icon("pin")}</button><button class="ibtn" data-act="back" title="Back" ${s.canBack ? "" : "disabled"}>${icon("back")}</button><button class="ibtn" data-act="forward" title="Forward" ${s.canForward ? "" : "disabled"}>${icon("fwd")}</button></span></div>
 <div class="scroll" data-keep>${body}</div>
 ${u ? `<form class="ask" id="ask"><div class="box"><input id="q" type="text" placeholder="Ask ${esc(s.aiLabel)} about ${esc(u.name)}" aria-label="Ask about ${esc(u.name)}"><button class="ibtn" type="submit" title="Send">${icon("send")}</button></div>
 <span class="dim small">Answers come back as a saved card. <button type="button" class="link" data-act="paste">Paste answer</button></span></form>` : ""}
@@ -200,6 +223,7 @@ button:disabled{opacity:.4;cursor:default}
 .tabs button[aria-selected="true"]{color:var(--vscode-foreground);border-color:var(--vscode-foreground)}
 .nav{display:flex}
 .ibtn{width:24px;height:24px;display:grid;place-items:center;border-radius:4px;color:var(--dim)}
+.ibtn[aria-pressed="true"]{color:var(--acc);background:var(--vscode-toolbar-hoverBackground)}
 .ibtn:hover:not(:disabled){background:var(--vscode-toolbar-hoverBackground);color:var(--vscode-foreground)}
 .scroll{flex:1;overflow:auto;min-height:0;min-width:0}
 .pane{padding:10px 12px 14px;display:grid;grid-template-columns:minmax(0,1fr);gap:9px;overflow-wrap:anywhere}

@@ -1,10 +1,12 @@
 export * from "./types.js";
+export * from "./complexity.js";
 export { indexFile } from "./indexFile.js";
 export { indexFiles, type IndexFilesInput, type UnitCache } from "./indexFiles.js";
 export {
   buildGraph,
   buildSubgraph,
   buildFileGraph,
+  getGraphUnit,
   rankHubs,
   type Graph,
   type Subgraph,

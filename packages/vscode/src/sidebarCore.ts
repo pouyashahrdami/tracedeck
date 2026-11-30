@@ -1,7 +1,10 @@
 import {
+  complexityRank,
   computeSignals,
+  estimateComplexity,
   scoreCriticality,
   type Card,
+  type ComplexityReport,
   type Graph,
   type Unit,
 } from "../../engine/src/index.js";
@@ -305,14 +308,37 @@ export function groupByEffect(
     .sort((a, b) => b.units.length - a.units.length || a.effect.localeCompare(b.effect));
 }
 
-export type Lens = "files" | "hotspots" | "effects" | "attention" | "recent";
+export type Lens = "files" | "hotspots" | "effects" | "attention" | "complexity" | "recent";
 export const LENS_LABELS: Record<Lens, string> = {
   files: "Files",
   hotspots: "Hotspots",
   effects: "Effects",
   attention: "Needs attention",
+  complexity: "Complexity & perf",
   recent: "Recent",
 };
+
+export interface ComplexityEntry {
+  unit: Unit;
+  report: ComplexityReport;
+}
+
+/** Rank non-class functions with non-trivial time/space complexity or perf flags. */
+export function rankByComplexity(units: readonly Unit[], limit = 50): ComplexityEntry[] {
+  const ranked: { unit: Unit; report: ComplexityReport; score: number }[] = [];
+  for (const unit of units) {
+    if (unit.kind === "class") continue;
+    const report = estimateComplexity(unit);
+    const rank = complexityRank(report.estimatedTime);
+    if (rank < 2 && report.perfFlags.length === 0) continue;
+    const score = rank * 10 + report.perfFlags.length * 4 + (report.estimatedSpace === "O(n^2+)" ? 5 : 0);
+    ranked.push({ unit, report, score });
+  }
+  return ranked
+    .sort((a, b) => b.score - a.score || a.unit.name.localeCompare(b.unit.name))
+    .slice(0, limit)
+    .map(({ unit, report }) => ({ unit, report }));
+}
 
 /** What deserves a look first: explanations gone stale, and high-risk code nobody has explained. */
 export function attentionGroups(

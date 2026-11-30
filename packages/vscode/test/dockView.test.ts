@@ -74,4 +74,23 @@ describe("renderDock", () => {
     const u = [unit("lonely")];
     expect(renderDock(state({ graph: buildGraph(u), unit: u[0] }))).not.toContain("Reaches");
   });
+
+  it("renders a Pin toggle, complexity/perf flags, and direct Callers/Callees in Brief", () => {
+    const slow = sensitiveUnit(
+      "loadAll",
+      "async function loadAll(ids: string[]) {\n  for (const id of ids) {\n    await fetch('/x/' + id);\n  }\n}",
+      ["helper"],
+    );
+    const caller = unit("handler", ["loadAll"]);
+    const helper = unit("helper");
+    const html = renderDock(state({ graph: buildGraph([caller, slow, helper]), unit: slow, pinned: true }));
+    expect(html).toContain('data-act="pin"');
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain("O(n)");
+    expect(html).toContain("n-plus-one");
+    expect(html).toContain("Callers (1)");
+    expect(html).toContain("Callees (1)");
+    expect(html).toContain('data-id="src/a.ts#handler"');
+    expect(html).toContain('data-id="src/a.ts#helper"');
+  });
 });

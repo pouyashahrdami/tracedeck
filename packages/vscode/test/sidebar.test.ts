@@ -5,6 +5,8 @@ import {
   findUnitAtCursor,
   groupByEffect,
   groupUnitsByFile,
+  LENS_LABELS,
+  rankByComplexity,
   searchUnits,
   attentionGroups,
 } from "../src/sidebarCore.js";
@@ -154,5 +156,18 @@ describe("attentionGroups", () => {
     const g = attentionGroups([a, b, c, d], status, level);
     expect(g.stale).toEqual([a]);
     expect(g.risky).toEqual([b]);
+  });
+});
+
+describe("rankByComplexity", () => {
+  it("ranks non-trivial complexity & perf-flagged units highest and omits O(1) clean units", () => {
+    const sample: Unit[] = [
+      makeUnit({ id: "u1", name: "simple", body: "function simple() { return 1; }" }),
+      makeUnit({ id: "u2", name: "nPlusOne", body: "async function nPlusOne(xs) {\n  for (const x of xs) {\n    await fetch('/x');\n  }\n}" }),
+      makeUnit({ id: "u3", name: "nested", body: "function nested(xs) {\n  for (const a of xs) {\n    for (const b of xs) {}\n  }\n}" }),
+    ];
+    expect(LENS_LABELS.complexity).toBe("Complexity & perf");
+    const ranked = rankByComplexity(sample);
+    expect(ranked.map((r) => r.unit.id)).toEqual(["u3", "u2"]);
   });
 });

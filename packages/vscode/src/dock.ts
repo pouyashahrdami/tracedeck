@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { buildSubgraph, traceFlow, type Unit } from "../../engine/src/index.js";
+import { buildSubgraph, getGraphUnit, traceFlow, type Unit } from "../../engine/src/index.js";
 import { AI_TARGET_LABELS, getConfiguredAiTarget } from "./aiRouter.js";
 import { renderDock, type DockTab } from "./dockView.js";
 import { formatUnitMarkdown, sameHtml } from "./inspectorCore.js";
@@ -19,6 +19,7 @@ export class DockProvider implements vscode.WebviewViewProvider, vscode.Disposab
   private cursor = -1;
   private tab: DockTab = "brief";
   private flowDirection: "downstream" | "upstream" = "downstream";
+  private pinned = false;
   private lastHtml = "";
   private disposables: vscode.Disposable[] = [];
   private readonly unitChanged = new vscode.EventEmitter<string | undefined>();
@@ -35,9 +36,9 @@ export class DockProvider implements vscode.WebviewViewProvider, vscode.Disposab
     return this.cursor >= 0 ? this.history[this.cursor] : undefined;
   }
 
-  /** Cursor moved to another function: restart history there. Same function: no-op. */
+  /** Cursor moved to another function: restart history there. Same function or pinned: no-op. */
   follow(unitId: string | undefined): void {
-    if (!unitId || unitId === this.current) return;
+    if (this.pinned || !unitId || unitId === this.current) return;
     this.history = [unitId];
     this.cursor = 0;
     this.unitChanged.fire(unitId);
@@ -63,7 +64,7 @@ export class DockProvider implements vscode.WebviewViewProvider, vscode.Disposab
   }
 
   private jump(unitId: string | undefined): void {
-    const u = unitId ? this.deps.getGraph().units.find((x) => x.id === unitId) : undefined;
+    const u = unitId ? getGraphUnit(this.deps.getGraph(), unitId) : undefined;
     if (u) this.deps.onJump(u);
   }
 
@@ -97,6 +98,7 @@ export class DockProvider implements vscode.WebviewViewProvider, vscode.Disposab
         break;
       case "back": this.step(-1); break;
       case "forward": this.step(1); break;
+      case "pin": this.pinned = !this.pinned; this.refresh(); break;
       case "jump": this.jump(cur); break;
       case "ask": if (cur) this.deps.onAsk(cur); break;
       case "paste": if (cur) this.deps.onPaste(cur); break;
@@ -132,7 +134,7 @@ export class DockProvider implements vscode.WebviewViewProvider, vscode.Disposab
     const view = this.view;
     if (!view || !view.visible) return;
     const graph = this.deps.getGraph();
-    const unit = this.current ? graph.units.find((u) => u.id === this.current) : undefined;
+    const unit = this.current ? getGraphUnit(graph, this.current) : undefined;
     const html = renderDock({
       graph,
       unit,
@@ -141,6 +143,7 @@ export class DockProvider implements vscode.WebviewViewProvider, vscode.Disposab
       flowDirection: this.flowDirection,
       canBack: this.cursor > 0,
       canForward: this.cursor < this.history.length - 1,
+      pinned: this.pinned,
       aiLabel: AI_TARGET_LABELS[getConfiguredAiTarget()],
       getCard: (u) => this.deps.getCard(u),
     });

@@ -8,6 +8,7 @@ import {
   computeCoverage,
   groupByEffect,
   groupUnitsByFile,
+  rankByComplexity,
   type ExplorerFilter,
   type Lens,
   type FileGroup,
@@ -193,6 +194,12 @@ export class ExplorerProvider implements vscode.TreeDataProvider<vscode.TreeItem
         if (g.stale.length) out.push(new GroupNode("Stale: code changed since explained", new vscode.ThemeIcon("warning", new vscode.ThemeColor("editorWarning.foreground")), this.units(g.stale)));
         if (g.risky.length) out.push(new GroupNode("High risk, unexplained", new vscode.ThemeIcon("flame", new vscode.ThemeColor("errorForeground")), this.units(g.risky)));
         return out.length ? out : this.empty("Nothing needs attention");
+      }
+      case "complexity": {
+        const items = rankByComplexity(units);
+        if (!items.length) return this.empty("No nested loops, N+1, or allocation hotspots found");
+        const desc = new Map(items.map((x) => [x.unit.id, `${x.report.estimatedTime}${x.report.perfFlags.length ? ` · ${x.report.perfFlags.join(", ")}` : ""} · `]));
+        return this.units(items.map((x) => x.unit), (u) => desc.get(u.id) ?? "");
       }
       case "recent": {
         const trail = this.deps.getTrail();

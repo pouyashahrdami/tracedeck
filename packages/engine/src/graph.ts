@@ -7,8 +7,13 @@ import type { Unit } from "./types.js";
  */
 export interface Graph {
   units: Unit[];
+  unit?(id: string): Unit | undefined;
   callersOf(id: string): Unit[];
   calleesOf(id: string): Unit[];
+}
+
+export function getGraphUnit(graph: Graph, id: string): Unit | undefined {
+  return graph.unit ? graph.unit(id) : graph.units.find((u) => u.id === id);
 }
 
 // Spreading into a new array per edge is O(n^2) for hot names like `get`.
@@ -19,8 +24,10 @@ function push(m: Map<string, Unit[]>, key: string, v: Unit) {
 }
 
 export function buildGraph(units: Unit[]): Graph {
+  const byId = new Map<string, Unit>();
   const byName = new Map<string, Unit[]>();
   for (const u of units) {
+    byId.set(u.id, u);
     if (u.kind === "class") continue;
     const list = byName.get(u.name);
     if (list) list.push(u);
@@ -40,6 +47,7 @@ export function buildGraph(units: Unit[]): Graph {
   }
   return {
     units,
+    unit: (id) => byId.get(id),
     callersOf: (id) => callers.get(id) ?? [],
     calleesOf: (id) => callees.get(id) ?? [],
   };
@@ -63,7 +71,7 @@ export interface Subgraph {
 }
 
 export function buildSubgraph(unitId: string, graph: Graph, depth: 1 | 2 = 1): Subgraph | undefined {
-  const center = graph.units.find((u) => u.id === unitId);
+  const center = getGraphUnit(graph, unitId);
   if (!center) return undefined;
 
   const edges: SubgraphEdge[] = [];

@@ -1,5 +1,5 @@
 import { detectEntryPoints } from "./flow.js";
-import type { Graph } from "./graph.js";
+import { getGraphUnit, type Graph } from "./graph.js";
 import { computeSignals, type SensitiveTag } from "./signals.js";
 import type { Unit } from "./types.js";
 
@@ -26,7 +26,7 @@ export interface BlastRadius {
 
 /** Everything that can reach `unitId` through callers: "what breaks if I change this". */
 export function blastRadius(unitId: string, graph: Graph): BlastRadius | undefined {
-  const center = graph.units.find((u) => u.id === unitId);
+  const center = getGraphUnit(graph, unitId);
   if (!center) return undefined;
 
   const nameCount = new Map<string, number>();

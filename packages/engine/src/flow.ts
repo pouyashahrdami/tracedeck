@@ -1,4 +1,4 @@
-import type { Graph } from "./graph.js";
+import { getGraphUnit, type Graph } from "./graph.js";
 import type { Unit } from "./types.js";
 
 export interface EntryPoint {
@@ -72,7 +72,7 @@ export function traceFlow(
   const maxDepth = opts?.maxDepth ?? 4;
   const maxSteps = opts?.maxSteps ?? 30;
 
-  const start = graph.units.find((u) => u.id === startUnitId);
+  const start = getGraphUnit(graph, startUnitId);
   if (!start) return { startUnitId, direction, steps: [], truncated: false };
 
   const steps: FlowStep[] = [{ unit: start, depth: 0 }];

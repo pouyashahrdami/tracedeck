@@ -352,7 +352,8 @@ export function activate(ctx: vscode.ExtensionContext) {
 
     vscode.languages.registerHoverProvider(Object.keys(LANG).map((language) => ({ language })), {
       provideHover(doc, pos) {
-        const u = unitAt(doc, pos.line);
+        const rel = path.relative(root.fsPath, doc.uri.fsPath);
+        const u = findUnitAtCursor(units, rel, pos.line) ?? unitAt(doc, pos.line);
         const hit = u && store.get(u);
         if (!u || !hit) return undefined;
         return new vscode.Hover(card(u, hit.card, hit.status === "stale", graph));

@@ -17,10 +17,28 @@ interface RawStatement {
   leadingName?: string;
 }
 
+/** Build an O(log L) line-offset table so lineOf(idx) avoids quadratic string slicing. */
+function buildLineLookup(source: string): (idx: number) => number {
+  const starts = [0];
+  for (let i = 0; i < source.length; i++) {
+    if (source.charCodeAt(i) === 10) starts.push(i + 1);
+  }
+  return (idx: number) => {
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >>> 1;
+      if (starts[mid]! <= idx) lo = mid + 1;
+      else hi = mid - 1;
+    }
+    return hi;
+  };
+}
+
 /** Split SQL source into top-level statements, respecting comments, quotes, and $$ blocks. */
 function splitSqlStatements(source: string): RawStatement[] {
   const statements: RawStatement[] = [];
-  const lineOf = (idx: number) => source.slice(0, idx).split("\n").length - 1;
+  const lineOf = buildLineLookup(source);
 
   let i = 0;
   let stmtStart = 0;
@@ -204,6 +222,7 @@ function extractCtes(stmt: RawStatement, parentName: string, filePath: string): 
   if (!origWith) return [];
   pos = origWith[0].length;
 
+  const lineOfText = buildLineLookup(text);
   while (pos < text.length) {
     const rest = text.slice(pos);
     const cteHead = rest.match(/^\s*([A-Za-z_"`\[][\w"`\]]*)\s+AS\s*\(/i);
@@ -213,8 +232,9 @@ function extractCtes(stmt: RawStatement, parentName: string, filePath: string): 
     const parens = extractBalancedParens(text, openIdx);
     if (!parens) break;
 
-    const cteBody = text.slice(pos + rest.search(/\S/), parens.endIdx + 1);
-    const offsetLines = text.slice(0, pos + rest.search(/\S/)).split("\n").length - 1;
+    const cteStart = pos + rest.search(/\S/);
+    const cteBody = text.slice(cteStart, parens.endIdx + 1);
+    const offsetLines = lineOfText(cteStart);
     const bodyLines = cteBody.split("\n").length - 1;
     const qualifiedName = `${parentName}.${cteName}`;
     units.push({

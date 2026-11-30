@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync } from "node:fs";
 import path from "node:path";
+import type { Card } from "./card.js";
 import type { CardStore } from "./store.js";
 import { parseCard } from "./synthesize.js";
 import type { Unit } from "./types.js";
@@ -33,6 +34,7 @@ export function ingestInbox({ dir, units, store, model = "external-ai" }: Ingest
   const byKey = new Map(units.map((u) => [unitKey(u.id), u]));
   const known = new Set(units.map((u) => u.id));
 
+  const pending: { unit: Pick<Unit, "id" | "bodyHash">; card: Card; meta: { model: string }; full: string }[] = [];
   for (const file of readdirSync(inbox).filter((f) => f.endsWith(".json") && !f.startsWith("folder-"))) {
     const full = path.join(inbox, file);
     const unit = byKey.get(file.slice(0, -5));
@@ -42,9 +44,9 @@ export function ingestInbox({ dir, units, store, model = "external-ai" }: Ingest
     } else {
       const parsed = parseCard(readFileSync(full, "utf8"));
       if (parsed.ok) {
-        store.put(unit, { ...parsed.card, relations: parsed.card.relations.filter((r) => known.has(r.unit)) }, { model });
+        const card = { ...parsed.card, relations: parsed.card.relations.filter((r) => known.has(r.unit)) };
+        pending.push({ unit, card, meta: { model }, full });
         result.accepted.push(unit.id);
-        unlinkSync(full);
         continue;
       }
       error = parsed.error;
@@ -52,6 +54,11 @@ export function ingestInbox({ dir, units, store, model = "external-ai" }: Ingest
     mkdirSync(path.join(dir, "rejected"), { recursive: true });
     renameSync(full, path.join(dir, "rejected", file));
     result.rejected.push({ file, error });
+  }
+  if (pending.length > 0) {
+    if (store.putBatch) store.putBatch(pending);
+    else for (const p of pending) store.put(p.unit, p.card, p.meta);
+    for (const p of pending) unlinkSync(p.full);
   }
   return result;
 }
