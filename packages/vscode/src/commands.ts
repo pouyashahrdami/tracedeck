@@ -11,7 +11,9 @@ import {
 import { SKILL_MD, SETUP_PROMPT, AGENT_POINTER_MARKER, AGENT_POINTER_SNIPPET } from "./skill.ts";
 import { dispatchPromptToAi, pickAiTarget } from "./aiRouter.ts";
 import type { InspectorController } from "./inspector.ts";
+import type { DockProvider } from "./dock.ts";
 import { ExplorerProvider, FileNode, FolderNode, UnitNode, type ExplorerFilter } from "./sidebar.ts";
+import { LENS_LABELS, searchUnits, type Lens } from "./sidebarCore.ts";
 
 const git = promisify(execFile);
 
@@ -40,12 +42,15 @@ export interface CommandDeps {
   notifyChange(): void;
   nonClassUnits(): Unit[];
   inspector: InspectorController;
+  dock: DockProvider;
 }
 
 export function registerCommands(d: CommandDeps): vscode.Disposable[] {
-  const { root, dir, store, explorer, inspector, enable, ensureIndex, pickUnit, promptFor, dispatchBatchPrompt, openMarkdown, applyFilter, jumpToUnit, recordTrail, revealUnit, notifyChange, nonClassUnits } = d;
+  const { root, dir, store, explorer, inspector, dock, enable, ensureIndex, pickUnit, promptFor, dispatchBatchPrompt, openMarkdown, applyFilter, jumpToUnit, recordTrail, revealUnit, notifyChange, nonClassUnits } = d;
   return [
     vscode.commands.registerCommand("tracedeck.enable", enable),
+    vscode.commands.registerCommand("tracedeck.showDock", () => vscode.commands.executeCommand("tracedeck.dock.focus")),
+    vscode.commands.registerCommand("tracedeck.showGraph", () => vscode.commands.executeCommand("tracedeck.graph.focus")),
 
     vscode.commands.registerCommand("tracedeck.inspect", async (arg?: string | UnitNode) => {
       if (!(await enable())) return;
@@ -54,6 +59,22 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
       recordTrail(unit);
       void revealUnit(unit);
       inspector.open(unit.id);
+    }),
+
+    vscode.commands.registerCommand("tracedeck.revealUnit", async (id?: string) => {
+      const unit = id ? d.units().find((u) => u.id === id) : undefined;
+      if (!unit) return;
+      jumpToUnit(unit);
+      dock.navigate(unit.id);
+    }),
+
+    vscode.commands.registerCommand("tracedeck.setLens", async () => {
+      const current = explorer.getLens();
+      const pick = await vscode.window.showQuickPick(
+        (Object.keys(LENS_LABELS) as Lens[]).map((lens) => ({ label: LENS_LABELS[lens], description: lens === current ? "Current" : undefined, lens })),
+        { placeHolder: "What should the TraceDeck tree show?" },
+      );
+      if (pick) explorer.setLens(pick.lens);
     }),
 
     vscode.commands.registerCommand("tracedeck.ask", async (arg?: string | UnitNode) => {
@@ -144,10 +165,34 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
     vscode.commands.registerCommand("tracedeck.search", async () => {
       if (!(await enable())) return;
       await ensureIndex();
-      const items = nonClassUnits().map((u) => ({ label: u.qualifiedName, description: `${u.path}:${u.startLine + 1}`, unit: u }));
-      if (items.length === 0) return void vscode.window.showInformationMessage("TraceDeck: no indexed functions yet.");
-      const pick = await vscode.window.showQuickPick(items, { placeHolder: "Search functions by name or path", matchOnDescription: true });
-      if (pick) jumpToUnit(pick.unit);
+      if (nonClassUnits().length === 0) return void vscode.window.showInformationMessage("TraceDeck: no indexed functions yet.");
+      const qp = vscode.window.createQuickPick<vscode.QuickPickItem & { unit: Unit }>();
+      qp.placeholder = "Function name. Narrow with effect:db, effect:net, effect:fs, path:src/";
+      const item = (unit: Unit, detail?: string) => ({
+        label: unit.qualifiedName, description: `${unit.path}:${unit.startLine + 1}`, detail, unit, alwaysShow: true,
+      });
+      const update = (query: string) => {
+        const graph = d.graph();
+        qp.items = query.trim()
+          ? searchUnits(
+              nonClassUnits(), query,
+              (u) => { const h = store.get(u); return { status: !h ? "unexplained" : h.status === "stale" ? "stale" : "explained", summary: h?.card.summary }; },
+              graph, (u) => store.get(u)?.card.effects ?? [], 50,
+            ).map((h) => item(h.unit, h.summary))
+          : rankHubs(graph, 30).map((h) => item(h.unit, `${h.callers} callers`));
+      };
+      update("");
+      qp.onDidChangeValue(update);
+      qp.onDidAccept(() => {
+        const pick = qp.selectedItems[0];
+        qp.hide();
+        if (pick) {
+          jumpToUnit(pick.unit);
+          dock.navigate(pick.unit.id);
+        }
+      });
+      qp.onDidHide(() => qp.dispose());
+      qp.show();
     }),
 
     vscode.commands.registerCommand("tracedeck.blastRadius", async (arg?: string | UnitNode) => {
@@ -190,7 +235,7 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
     vscode.commands.registerCommand("tracedeck.filterExplorer", async () => {
       const current = explorer.getFilter();
       const items: Array<vscode.QuickPickItem & { filter: ExplorerFilter }> = [
-        { label: "All d.units()", description: current === "all" ? "Current" : undefined, filter: "all" },
+        { label: "All units", description: current === "all" ? "Current" : undefined, filter: "all" },
         { label: "Explained", description: current === "explained" ? "Current" : undefined, filter: "explained" },
         { label: "Stale (code changed)", description: current === "stale" ? "Current" : undefined, filter: "stale" },
         { label: "Unexplained", description: current === "unexplained" ? "Current" : undefined, filter: "unexplained" },

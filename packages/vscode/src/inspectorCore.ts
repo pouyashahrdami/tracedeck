@@ -1,4 +1,4 @@
-import type { Card, FlowStep, Unit } from "../../engine/src/index.js";
+import type { Card, Unit } from "../../engine/src/index.js";
 
 export function esc(text: string): string {
   return text
@@ -37,58 +37,6 @@ export function linkifySymbols(rawText: string, units: readonly Unit[], currentU
   }
   out += esc(rawText.slice(last));
   return out;
-}
-
-export interface FlowTreeMeta {
-  hasChildren: boolean;
-  parentIndex: number | null;
-}
-
-export function computeFlowTreeMeta(steps: readonly Pick<FlowStep, "depth">[]): FlowTreeMeta[] {
-  const meta: FlowTreeMeta[] = steps.map(() => ({ hasChildren: false, parentIndex: null }));
-  const stack: number[] = [];
-  for (let i = 0; i < steps.length; i++) {
-    const d = steps[i]!.depth;
-    while (stack.length > 0 && steps[stack[stack.length - 1]!]!.depth >= d) {
-      stack.pop();
-    }
-    const parent = stack.length > 0 ? stack[stack.length - 1]! : null;
-    meta[i]!.parentIndex = parent;
-    if (parent !== null) meta[parent]!.hasChildren = true;
-    stack.push(i);
-  }
-  return meta;
-}
-
-export interface FollowUpChip {
-  label: string;
-  question: string;
-}
-
-export function buildSmartFollowUpChips(
-  unit: Unit,
-  card: Card | undefined,
-  critLevel: "HIGH" | "MEDIUM" | "LOW",
-): FollowUpChip[] {
-  const chips: FollowUpChip[] = [];
-  if (unit.path.toLowerCase().endsWith(".sql")) {
-    chips.push(
-      { label: "Tables & joins", question: "Which tables, indexes, and constraints does this SQL unit depend on?" },
-      { label: "Performance & locks", question: "Are there any table-scan, locking, or migration risks in this SQL?" },
-    );
-  } else {
-    chips.push({ label: "Trace inputs", question: "Trace where each input is fed from in this codebase." });
-    if (critLevel === "HIGH") {
-      chips.push({ label: "Blast radius", question: "What breaks downstream or upstream if we change this function's contract?" });
-    }
-    chips.push({ label: "Failure modes", question: "What edge cases or failure modes could break this function?" });
-  }
-  if (card?.effects?.some((e) => /db|sql|database|network|http|auth/i.test(e))) {
-    chips.push({ label: "Side effects & retries", question: "Are the external/DB side effects here idempotent and safely handled on error?" });
-  } else {
-    chips.push({ label: "Simplify", question: "How could this unit be simplified or made safer?" });
-  }
-  return chips.slice(0, 4);
 }
 
 export function formatUnitMarkdown(

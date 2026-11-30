@@ -35,7 +35,7 @@
     "theme": "dark"
   },
   "qna": "marketplace",
-  "engines": { "vscode": "^1.90.0" },
+  "engines": { "vscode": "^1.106.0" },
   "main": "./dist/extension.js",
   "activationEvents": [
     "onLanguage:typescript",
@@ -44,8 +44,9 @@
     "onLanguage:sql",
     "onLanguage:typescriptreact",
     "onLanguage:javascriptreact",
-    "onView:tracedeck.hud",
-    "onView:tracedeck.explorer"
+    "onView:tracedeck.explorer",
+    "onView:tracedeck.dock",
+    "onView:tracedeck.graph"
   ],
   "contributes": {
     "configuration": {
@@ -71,17 +72,38 @@
           "title": "TraceDeck",
           "icon": "media/tracedeck.svg"
         }
+      ],
+      "panel": [
+        {
+          "id": "tracedeck-graph",
+          "title": "TraceDeck Graph",
+          "icon": "media/tracedeck.svg"
+        }
+      ],
+      "secondarySidebar": [
+        {
+          "id": "tracedeck-dock",
+          "title": "TraceDeck Inspector",
+          "icon": "media/tracedeck.svg"
+        }
       ]
     },
     "views": {
       "tracedeck": [
-        { "id": "tracedeck.hud", "name": "TraceDeck", "type": "webview" },
-        { "id": "tracedeck.explorer", "name": "Codebase Explorer" }
+        { "id": "tracedeck.explorer", "name": "TraceDeck" }
+      ],
+      "tracedeck-graph": [
+        { "id": "tracedeck.graph", "name": "Call Graph", "type": "webview" }
+      ],
+      "tracedeck-dock": [
+        { "id": "tracedeck.dock", "name": "Inspector", "type": "webview" }
       ]
     },
     "commands": [
+      { "command": "tracedeck.showDock", "title": "TraceDeck: Show Inspector Dock" },
+      { "command": "tracedeck.showGraph", "title": "TraceDeck: Show Call Graph Panel" },
       { "command": "tracedeck.enable", "title": "TraceDeck: Enable for this workspace" },
-      { "command": "tracedeck.inspect", "title": "TraceDeck: Open Inspector & Graph" },
+      { "command": "tracedeck.inspect", "title": "TraceDeck: Open Inspector & Graph in editor" },
       { "command": "tracedeck.ask", "title": "TraceDeck: Ask AI to explain this function", "icon": "$(sparkle)" },
       { "command": "tracedeck.explainFile", "title": "TraceDeck: Ask AI to explain all functions in this file", "icon": "$(sparkle)" },
       { "command": "tracedeck.explainFolder", "title": "TraceDeck: Ask AI to summarize this folder", "icon": "$(sparkle)" },
@@ -89,7 +111,9 @@
       { "command": "tracedeck.explainTopHubs", "title": "TraceDeck: Explain top hubs", "icon": "$(sparkle)" },
       { "command": "tracedeck.openChat", "title": "TraceDeck: Open prompt in AI chat" },
       { "command": "tracedeck.pickAiTarget", "title": "TraceDeck: Select AI Target" },
-      { "command": "tracedeck.search", "title": "TraceDeck: Search functions" },
+      { "command": "tracedeck.search", "title": "TraceDeck: Search functions", "icon": "$(search)" },
+      { "command": "tracedeck.setLens", "title": "TraceDeck: Change what the tree shows", "icon": "$(list-tree)" },
+      { "command": "tracedeck.revealUnit", "title": "TraceDeck: Show function in editor and Inspector" },
       { "command": "tracedeck.blastRadius", "title": "TraceDeck: Show blast radius (what breaks if I change this)" },
       { "command": "tracedeck.reviewChanges", "title": "TraceDeck: Review uncommitted changes (highest risk first)" },
       { "command": "tracedeck.tour", "title": "TraceDeck: Generate Day 1 tour" },
@@ -108,7 +132,7 @@
     "viewsWelcome": [
       {
         "view": "tracedeck.explorer",
-        "contents": "TraceDeck maps this codebase: call graph, blast radius and AI-written cards.\n[Enable for this workspace](command:tracedeck.enable)\nAlready enabled? Indexing may still be running; watch the status bar."
+        "contents": "TraceDeck maps this codebase: call graph, blast radius and AI-written cards.\n[Enable for this workspace](command:tracedeck.enable)\nAlready enabled? Indexing may still be running; watch the status bar.\n[Choose your AI](command:tracedeck.pickAiTarget)"
       }
     ],
     "walkthroughs": [
@@ -130,7 +154,8 @@
         { "command": "tracedeck.openChat", "when": "false" },
         { "command": "tracedeck.paste", "when": "false" },
         { "command": "tracedeck.copySetupPrompt", "when": "false" },
-        { "command": "tracedeck.refreshSidebar", "when": "false" }
+        { "command": "tracedeck.refreshSidebar", "when": "false" },
+        { "command": "tracedeck.revealUnit", "when": "false" }
       ],
       "editor/context": [
         { "command": "tracedeck.inspect", "when": "editorTextFocus && resourceLangId =~ /^(typescript|typescriptreact|javascript|javascriptreact|python|sql)$/", "group": "tracedeck@1" },
@@ -140,11 +165,35 @@
         { "command": "tracedeck.explainFolderFunctions", "when": "editorTextFocus && resourceLangId =~ /^(typescript|typescriptreact|javascript|javascriptreact|python|sql)$/", "group": "tracedeck@5" }
       ],
       "view/title": [
-        { "command": "tracedeck.filterExplorer", "when": "view == tracedeck.explorer", "group": "navigation" },
-        { "command": "tracedeck.refreshSidebar", "when": "view == tracedeck.explorer", "group": "navigation" }
+        {
+          "command": "tracedeck.setLens",
+          "when": "view == tracedeck.explorer",
+          "group": "navigation@1"
+        },
+        {
+          "command": "tracedeck.search",
+          "when": "view == tracedeck.explorer",
+          "group": "navigation@2"
+        },
+        {
+          "command": "tracedeck.filterExplorer",
+          "when": "view == tracedeck.explorer && tracedeck.lens =~ /^(files|)$/",
+          "group": "navigation@3"
+        },
+        {
+          "command": "tracedeck.explainTopHubs",
+          "when": "view == tracedeck.explorer && tracedeck.lens == hotspots",
+          "group": "navigation@3"
+        },
+        {
+          "command": "tracedeck.refreshSidebar",
+          "when": "view == tracedeck.explorer",
+          "group": "navigation@4"
+        }
       ],
       "view/item/context": [
         { "command": "tracedeck.ask", "when": "view == tracedeck.explorer && viewItem == unit", "group": "inline" },
+        { "command": "tracedeck.inspect", "when": "view == tracedeck.explorer && viewItem == unit", "group": "tracedeck@1" },
         { "command": "tracedeck.explainFile", "when": "view == tracedeck.explorer && viewItem == file", "group": "inline" },
         { "command": "tracedeck.explainFolder", "when": "view == tracedeck.explorer && viewItem == folder", "group": "inline" },
         { "command": "tracedeck.explainFolderFunctions", "when": "view == tracedeck.explorer && viewItem == folder", "group": "tracedeck@1" },
