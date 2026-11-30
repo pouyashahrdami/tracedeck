@@ -15,7 +15,9 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: packages/*/package-lock.json
 
       - name: Install engine dependencies
         run: npm --prefix packages/engine ci
@@ -50,6 +52,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check tag matches extension version
+        run: test "v$(jq -r .version packages/vscode/package.json)" = "$GITHUB_REF_NAME"
+
       - uses: actions/download-artifact@v4
         with:
           name: tracedeck-vsix
@@ -67,4 +72,4 @@ jobs:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
         run: |
           cd packages/vscode
-          npx --yes @vscode/vsce publish --no-dependencies -p "$VSCE_PAT" --packagePath ../../dist-vsix/*.vsix
+          npx @vscode/vsce@4.1.1 publish --no-dependencies -p "$VSCE_PAT" --packagePath ../../dist-vsix/*.vsix

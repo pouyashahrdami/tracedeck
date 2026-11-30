@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.2
+
+Hardening release.
+
+- Security: hover cards no longer trust `command:` links from AI-written text; only `tracedeck.inspect` is allowed.
+- Secrets: key-like strings (AWS/OpenAI/GitHub/Slack tokens, private keys, `apiKey = "..."` values) are redacted from function bodies before they reach prompts.
+- Fix: React `.tsx` files now use the TSX grammar, so components and handlers are indexed.
+- Fix: a failed grammar load or an unparsable file no longer leaves the index silently empty; failures are logged to the new "TraceDeck" output channel with one summary warning.
+- Fix: a corrupt `cards.json` is backed up as `cards.json.bad` instead of breaking CodeLens, hover and the sidebar; writes are atomic.
+- Fix: overlapping re-indexes can no longer overwrite newer results, and saves are debounced.
+- Indexing: warns when the 2000-file cap is hit, skips files over 500 KB, `*.d.ts` and `*.min.js`, ignores `.next`, `coverage`, `target`, `vendor`, and indexes `.cjs`, `.mts` and `.cts`.
+- The AI router now says when the preferred target failed to open before falling back.
+- CI: Node 22, npm cache, tag-vs-version check on release, pinned `vsce`.
+
 ## 0.1.1
 
 - Use absolute GitHub raw image URLs in Marketplace README so screenshots render cleanly on the VS Code Marketplace page.
