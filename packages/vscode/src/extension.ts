@@ -33,7 +33,7 @@ const CONSENT_KEY = "tracedeck.consent";
 const MAX_FILES = 2000;
 const BATCH_MAX = 12; // functions per batch prompt
 const BATCH_CONTEXT_CHARS = 4000; // per-function context in a batch (single asks use 12000)
-const MAX_FILE_BYTES = 500_000; // minified bundles and dumps are slow to parse and useless as cards
+const MAX_FILE_BYTES = 3_000_000; // a 20k-line source file is ~700 KB and parses in well under a second; this only stops giant dumps
 
 export function activate(ctx: vscode.ExtensionContext) {
   process.env.TRACEDECK_WASM_DIR = path.join(ctx.extensionPath, "dist", "wasm");
@@ -211,6 +211,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     const files = found.filter((u) => !SECRET.test(u.fsPath) && !GENERATED.test(u.fsPath));
     const inputs: IndexFilesInput[] = [];
     const failed: string[] = [];
+    const tooBig: string[] = [];
     for (const f of files) {
       const lang = EXT_LANG[path.extname(f.fsPath)];
       if (!lang) continue;
@@ -219,6 +220,7 @@ export function activate(ctx: vscode.ExtensionContext) {
         const st = statSync(f.fsPath);
         if (st.size > MAX_FILE_BYTES) {
           log.appendLine(`skipped (over ${MAX_FILE_BYTES / 1000} KB): ${rel}`);
+          tooBig.push(rel);
           continue;
         }
         inputs.push({ path: rel, lang, stamp: `${st.mtimeMs}:${st.size}`, read: () => readFileSync(f.fsPath, "utf8") });
@@ -237,6 +239,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     indexState = failed.length ? "failed" : "ready";
     updateStatusBar();
     if (failed.length) warn(`${failed.length} file(s) could not be indexed (first: ${failed[0]}).`);
+    if (tooBig.length) warn(`${tooBig.length} file(s) over ${MAX_FILE_BYTES / 1_000_000} MB were skipped (first: ${tooBig[0]}).`);
   }
   const ensureIndex = () => (indexing ??= reindex());
 
