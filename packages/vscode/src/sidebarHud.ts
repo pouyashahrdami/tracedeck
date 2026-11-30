@@ -45,6 +45,7 @@ export interface HudDeps {
   onJump(unit: Unit): void;
   onExplainFile(filePath: string): void;
   onExplainFolder?(folderPath: string): void;
+  onExplainFolderFunctions?(folderPath: string): void;
   onExplainTopHubs(): void;
 }
 
@@ -105,6 +106,7 @@ export class SidebarHudProvider implements vscode.WebviewViewProvider {
           if (u) this.deps.onJump(u);
         } else if (type === "explainFile" && typeof msg.path === "string") this.deps.onExplainFile(msg.path);
         else if (type === "explainFolder" && typeof msg.path === "string") this.deps.onExplainFolder?.(msg.path);
+        else if (type === "explainFolderFunctions" && typeof msg.path === "string") this.deps.onExplainFolderFunctions?.(msg.path);
         else if (type === "explainTopHubs") this.deps.onExplainTopHubs();
       }),
       webviewView.onDidDispose(() => this.disposeView()),
@@ -233,7 +235,7 @@ export class SidebarHudProvider implements vscode.WebviewViewProvider {
     const hasSearch = this.searchQuery.trim().length > 0;
     const searchHtml = hasSearch ? this.renderSearchResults(this.searchQuery) : "";
     const ctx = this.deps.getActiveContext();
-    const folderStrip = ctx.filePath ? this.renderFolderStrip(ctx.filePath) : "";
+    const folderStrip = ctx.filePath ? this.renderScopeRow(ctx.filePath) + this.renderFolderStrip(ctx.filePath) : "";
     const nowViewing = this.renderNowViewing(units, graph);
     const tabs = this.renderTabs(units, graph);
 
@@ -242,6 +244,18 @@ export class SidebarHudProvider implements vscode.WebviewViewProvider {
       <div id="searchResults" aria-live="polite" class="${hasSearch ? "" : "hidden"}">${searchHtml}</div>
       <div id="mainHud" class="${hasSearch ? "hidden" : ""}">${folderStrip}${nowViewing}${tabs}</div>
     `);
+  }
+
+  /** Batch asks: every function in the open file, or in its folder. */
+  private renderScopeRow(filePath: string): string {
+    const folderPath = path.posix.dirname(filePath.replace(/\\/g, "/"));
+    return `
+      <div class="scope-row">
+        <span class="muted">${ICON.spark} Ask AI for all functions in</span>
+        <button class="text-btn" data-act="explainFile" data-path="${esc(filePath)}">this file</button>
+        ${folderPath && folderPath !== "." ? `<button class="text-btn" data-act="explainFolderFunctions" data-path="${esc(folderPath)}">this folder</button>` : ""}
+      </div>
+    `;
   }
 
   private renderFolderStrip(filePath: string): string {
@@ -584,6 +598,7 @@ function wrapHtml(body: string): string {
   .mt6 { margin-top: 6px; }
   .mt10 { margin-top: 10px; }
   button:focus-visible, input:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+  .scope-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; font-size: calc(var(--vscode-font-size) * 0.846); }
   .mb6 { margin-bottom: 6px; }
   .mb10 { margin-bottom: 10px; }
 </style>

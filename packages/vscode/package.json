@@ -83,8 +83,9 @@
       { "command": "tracedeck.enable", "title": "TraceDeck: Enable for this workspace" },
       { "command": "tracedeck.inspect", "title": "TraceDeck: Open Inspector & Graph" },
       { "command": "tracedeck.ask", "title": "TraceDeck: Ask AI to explain this function", "icon": "$(sparkle)" },
-      { "command": "tracedeck.explainFile", "title": "TraceDeck: Ask AI to explain file", "icon": "$(sparkle)" },
-      { "command": "tracedeck.explainFolder", "title": "TraceDeck: Ask AI to explain folder", "icon": "$(sparkle)" },
+      { "command": "tracedeck.explainFile", "title": "TraceDeck: Ask AI to explain all functions in this file", "icon": "$(sparkle)" },
+      { "command": "tracedeck.explainFolder", "title": "TraceDeck: Ask AI to summarize this folder", "icon": "$(sparkle)" },
+      { "command": "tracedeck.explainFolderFunctions", "title": "TraceDeck: Ask AI to explain all functions in this folder", "icon": "$(sparkle)" },
       { "command": "tracedeck.explainTopHubs", "title": "TraceDeck: Explain top hubs", "icon": "$(sparkle)" },
       { "command": "tracedeck.openChat", "title": "TraceDeck: Open prompt in AI chat" },
       { "command": "tracedeck.pickAiTarget", "title": "TraceDeck: Select AI Target" },
@@ -134,7 +135,9 @@
       "editor/context": [
         { "command": "tracedeck.inspect", "when": "editorTextFocus && resourceLangId =~ /^(typescript|typescriptreact|javascript|javascriptreact|python|sql)$/", "group": "tracedeck@1" },
         { "command": "tracedeck.blastRadius", "when": "editorTextFocus && resourceLangId =~ /^(typescript|typescriptreact|javascript|javascriptreact|python|sql)$/", "group": "tracedeck@2" },
-        { "command": "tracedeck.ask", "when": "editorTextFocus && resourceLangId =~ /^(typescript|typescriptreact|javascript|javascriptreact|python|sql)$/", "group": "tracedeck@3" }
+        { "command": "tracedeck.ask", "when": "editorTextFocus && resourceLangId =~ /^(typescript|typescriptreact|javascript|javascriptreact|python|sql)$/", "group": "tracedeck@3" },
+        { "command": "tracedeck.explainFile", "when": "editorTextFocus && resourceLangId =~ /^(typescript|typescriptreact|javascript|javascriptreact|python|sql)$/", "group": "tracedeck@4" },
+        { "command": "tracedeck.explainFolderFunctions", "when": "editorTextFocus && resourceLangId =~ /^(typescript|typescriptreact|javascript|javascriptreact|python|sql)$/", "group": "tracedeck@5" }
       ],
       "view/title": [
         { "command": "tracedeck.filterExplorer", "when": "view == tracedeck.explorer", "group": "navigation" },
@@ -143,7 +146,9 @@
       "view/item/context": [
         { "command": "tracedeck.ask", "when": "view == tracedeck.explorer && viewItem == unit", "group": "inline" },
         { "command": "tracedeck.explainFile", "when": "view == tracedeck.explorer && viewItem == file", "group": "inline" },
-        { "command": "tracedeck.explainFolder", "when": "view == tracedeck.explorer && viewItem == folder", "group": "inline" }
+        { "command": "tracedeck.explainFolder", "when": "view == tracedeck.explorer && viewItem == folder", "group": "inline" },
+        { "command": "tracedeck.explainFolderFunctions", "when": "view == tracedeck.explorer && viewItem == folder", "group": "tracedeck@1" },
+        { "command": "tracedeck.explainFile", "when": "view == tracedeck.explorer && viewItem == file", "group": "tracedeck@1" }
       ]
     }
   },

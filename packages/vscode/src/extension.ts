@@ -29,6 +29,8 @@ const GENERATED = /\.(d\.ts|min\.js)$/;
 const SECRET = /(^|\/)(\.env.*|.*\.(pem|key|p12)|.*secret.*|.*credential.*)$/i;
 const CONSENT_KEY = "tracedeck.consent";
 const MAX_FILES = 2000;
+const BATCH_MAX = 12; // functions per batch prompt
+const BATCH_CONTEXT_CHARS = 4000; // per-function context in a batch (single asks use 12000)
 const MAX_FILE_BYTES = 500_000; // minified bundles and dumps are slow to parse and useless as cards
 
 export function activate(ctx: vscode.ExtensionContext) {
@@ -83,7 +85,7 @@ export function activate(ctx: vscode.ExtensionContext) {
         .map((id) => units.find((x) => x.id === id))
         .filter((u): u is Unit => !!u);
       if (pending.length > 0) {
-        await dispatchBatchPrompt(pending, `Explain each of these ${pending.length} functions in the execution flow, writing one JSON card per path:`);
+        await dispatchBatchPrompt(pending, "in the execution flow");
       }
     },
     onFollowUp: async (id, question) => {
@@ -159,6 +161,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     onJump: jumpToUnit,
     onExplainFile: (filePath) => void vscode.commands.executeCommand("tracedeck.explainFile", filePath),
     onExplainFolder: (folderPath) => void vscode.commands.executeCommand("tracedeck.explainFolder", folderPath),
+    onExplainFolderFunctions: (folderPath) => void vscode.commands.executeCommand("tracedeck.explainFolderFunctions", folderPath),
     onExplainTopHubs: () => void vscode.commands.executeCommand("tracedeck.explainTopHubs"),
   });
 
@@ -271,20 +274,27 @@ export function activate(ctx: vscode.ExtensionContext) {
     return true;
   }
 
-  function promptFor(unit: Unit) {
-    const pack = packContext(unit, graph, { maxChars: 12000 });
+  function promptFor(unit: Unit, maxChars = 12000) {
+    const pack = packContext(unit, graph, { maxChars });
     const outPath = path.posix.join(".tracedeck", "inbox", unitKey(unit.id) + ".json");
     return { ...buildPrompt(unit, pack, { outPath }), outPath };
   }
 
-  async function dispatchBatchPrompt(pending: Unit[], heading: string) {
+  /** One prompt can only carry so much context; send the first batch and say how many remain (cards land, re-run for the next). */
+  async function dispatchBatchPrompt(pending: Unit[], scope: string) {
     if (pending.length === 0) return;
-    const blocks = pending.map((u) => {
-      const p = promptFor(u);
+    const batch = pending.slice(0, BATCH_MAX);
+    const blocks = batch.map((u) => {
+      const p = promptFor(u, BATCH_CONTEXT_CHARS);
       return `### ${u.id} -> ${p.outPath}\n${p.user}`;
     });
-    lastPrompt = `${promptFor(pending[0]!).system}\n\n${heading}\n\n${blocks.join("\n\n---\n\n")}`;
+    lastPrompt = `${promptFor(batch[0]!).system}\n\nExplain each of these ${batch.length} functions ${scope}, writing one JSON card per path:\n\n${blocks.join("\n\n---\n\n")}`;
     await dispatchPromptToAi(lastPrompt);
+    if (pending.length > batch.length) {
+      void vscode.window.showInformationMessage(
+        `TraceDeck: sent ${batch.length} of ${pending.length} functions. Run the command again once the cards land to do the next batch.`,
+      );
+    }
   }
 
   async function openMarkdown(content: string) {

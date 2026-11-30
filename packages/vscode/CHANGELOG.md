@@ -14,6 +14,8 @@
 - `cards.json` is parsed once until it changes on disk, which speeds up large repos.
 - **Review changes**: "TraceDeck: Review uncommitted changes" ranks changed functions by risk, reach and sensitive tags.
 - Search filters `effect:db|net|fs|pay|sh` and `path:`; inspector shortcuts Alt+Left/Right and `/`.
+- **Ask AI for a whole file or folder**: "all functions in this file / this folder" in the sidebar, editor context menu and Explorer. Batches are capped at 12 functions per prompt; re-run for the next batch.
+- Fonts: sidebar and Inspector follow your VS Code UI and editor fonts and scale with window zoom.
 - Internal: command registration and inspector rendering moved out of the two largest files.
 - New setting `tracedeck.followCursor`; internal commands hidden from the palette.
 

@@ -31,7 +31,7 @@ export interface CommandDeps {
   reindex(): Promise<void>;
   pickUnit(arg?: string | UnitNode): Promise<Unit | undefined>;
   promptFor(u: Unit): { system: string; user: string; outPath: string };
-  dispatchBatchPrompt(pending: Unit[], heading: string): Promise<void>;
+  dispatchBatchPrompt(pending: Unit[], scope: string): Promise<void>;
   openMarkdown(content: string): Promise<void>;
   applyFilter(f: ExplorerFilter): void;
   jumpToUnit(u: Unit): void;
@@ -82,7 +82,7 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
       if (pending.length === 0) {
         return void vscode.window.showInformationMessage(`TraceDeck: all functions in ${path.basename(targetPath)} already have fresh cards.`);
       }
-      await dispatchBatchPrompt(pending, `Explain each of these ${pending.length} functions in ${targetPath}, writing one JSON card per path:`);
+      await dispatchBatchPrompt(pending, `in ${targetPath}`);
     }),
 
     vscode.commands.registerCommand("tracedeck.explainFolder", async (node?: FolderNode | string) => {
@@ -108,6 +108,26 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
       await dispatchPromptToAi(prompt);
     }),
 
+    vscode.commands.registerCommand("tracedeck.explainFolderFunctions", async (node?: FolderNode | string) => {
+      if (!(await enable())) return;
+      await ensureIndex();
+      const folder =
+        node instanceof FolderNode
+          ? node.folder.path
+          : typeof node === "string"
+            ? node
+            : vscode.window.activeTextEditor
+              ? path.posix.dirname(path.relative(root.fsPath, vscode.window.activeTextEditor.document.uri.fsPath).replace(/\\/g, "/"))
+              : undefined;
+      if (!folder) return;
+      const inFolder = (p: string) => folder === "." || p.replace(/\\/g, "/").startsWith(`${folder}/`);
+      const pending = d.units().filter((u) => u.kind !== "class" && inFolder(u.path) && store.get(u)?.status !== "fresh");
+      if (pending.length === 0) {
+        return void vscode.window.showInformationMessage(`TraceDeck: every function in ${folder} already has a fresh card.`);
+      }
+      await dispatchBatchPrompt(pending, `in ${folder}/ (including subfolders)`);
+    }),
+
     vscode.commands.registerCommand("tracedeck.explainTopHubs", async () => {
       if (!(await enable())) return;
       await ensureIndex();
@@ -118,7 +138,7 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
       if (pending.length === 0) {
         return void vscode.window.showInformationMessage("TraceDeck: all top hubs already have fresh cards.");
       }
-      await dispatchBatchPrompt(pending, `Explain each of these ${pending.length} architectural hub functions, writing one JSON card per path:`);
+      await dispatchBatchPrompt(pending, "(architectural hubs)");
     }),
 
     vscode.commands.registerCommand("tracedeck.search", async () => {
