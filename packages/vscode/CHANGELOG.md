@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0
+
+- **Blast radius**: "TraceDeck: Show blast radius" lists every function that can reach the one under the cursor, the entry points it affects, and database/network/payment/auth/exec code on the path. Also in the editor context menu.
+- **Day 1 tour**: "TraceDeck: Generate Day 1 tour" produces a reading checklist (entry points, hubs, risky code, folders).
+- **Search**: "TraceDeck: Search functions" quick-pick, also the status bar click target.
+- **Keybindings**: search `Cmd/Ctrl+Alt+T`, inspect `+G`, blast radius `+R`, ask `+A` (editor focus).
+- **First run**: sidebar welcome and a 5-step walkthrough.
+- **Status bar** shows indexing, function count, or index errors.
+- **Sidebar search** is keyboard-driven (Arrow keys, Enter, Escape) with visible focus outlines.
+- New `exec` sensitive tag (child_process, subprocess, eval) and wider network/database/auth detection.
+- Redefined functions get `~2`, `~3` id suffixes instead of colliding; existing cards stay valid.
+- `cards.json` is parsed once until it changes on disk, which speeds up large repos.
+- New setting `tracedeck.followCursor`; internal commands hidden from the palette.
+
 ## 0.1.2
 
 Hardening release.
