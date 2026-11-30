@@ -90,6 +90,7 @@
       { "command": "tracedeck.pickAiTarget", "title": "TraceDeck: Select AI Target" },
       { "command": "tracedeck.search", "title": "TraceDeck: Search functions" },
       { "command": "tracedeck.blastRadius", "title": "TraceDeck: Show blast radius (what breaks if I change this)" },
+      { "command": "tracedeck.reviewChanges", "title": "TraceDeck: Review uncommitted changes (highest risk first)" },
       { "command": "tracedeck.tour", "title": "TraceDeck: Generate Day 1 tour" },
       { "command": "tracedeck.filterExplorer", "title": "TraceDeck: Filter Explorer", "icon": "$(filter)" },
       { "command": "tracedeck.refreshSidebar", "title": "TraceDeck: Refresh", "icon": "$(refresh)" },

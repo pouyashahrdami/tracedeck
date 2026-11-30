@@ -20,6 +20,7 @@ export { packContext, type ContextPack, type PackOptions } from "./packContext.j
 export type { Card, CardInput, CardOutput, Relation, LLMProvider, LLMRequest } from "./card.js";
 export { synthesizeCard, parseCard, buildPrompt, buildFollowUpPrompt, type SynthesizeInput, type Parsed } from "./synthesize.js";
 export { ingestInbox, unitKey, type IngestInput, type IngestResult } from "./ingest.js";
+export { parseDiffRanges, buildReviewMarkdown, type LineRanges } from "./review.js";
 export { buildTourMarkdown } from "./tour.js";
 export { blastRadius, formatBlastMarkdown, type BlastRadius, type BlastNode } from "./blast.js";
 export { redactSecrets } from "./redact.js";

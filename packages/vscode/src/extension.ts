@@ -1,9 +1,11 @@
 import * as vscode from "vscode";
 import path from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { readFileSync, existsSync, mkdirSync, statSync } from "node:fs";
 import {
   indexFile, buildGraph, rankHubs, computeSignals, scoreCriticality, packContext, buildPrompt, buildFollowUpPrompt,
-  parseCard, ingestInbox, unitKey, createCardStore, blastRadius, formatBlastMarkdown, buildTourMarkdown,
+  parseCard, ingestInbox, unitKey, createCardStore, blastRadius, formatBlastMarkdown, buildTourMarkdown, parseDiffRanges, buildReviewMarkdown,
   createFolderStore, ingestFolderInbox, buildFolderPrompt,
   type Unit, type Lang, type Graph, type Card, type CardStore, type FolderStore,
 } from "../../engine/src/index.ts";
@@ -26,6 +28,7 @@ const EXT_LANG: Record<string, Lang> = {
 const IGNORE = "**/{node_modules,.git,dist,build,out,.next,coverage,target,vendor,.venv,venv,__pycache__,.tracedeck}/**";
 const GENERATED = /\.(d\.ts|min\.js)$/;
 const SECRET = /(^|\/)(\.env.*|.*\.(pem|key|p12)|.*secret.*|.*credential.*)$/i;
+const git = promisify(execFile);
 const CONSENT_KEY = "tracedeck.consent";
 const MAX_FILES = 2000;
 const MAX_FILE_BYTES = 500_000; // minified bundles and dumps are slow to parse and useless as cards
@@ -392,6 +395,19 @@ export function activate(ctx: vscode.ExtensionContext) {
       if (!unit) return void vscode.window.showWarningMessage("TraceDeck: put the cursor inside a function.");
       const r = blastRadius(unit.id, graph);
       if (r) await openMarkdown(formatBlastMarkdown(r));
+    }),
+
+    vscode.commands.registerCommand("tracedeck.reviewChanges", async () => {
+      if (!(await enable())) return;
+      await ensureIndex();
+      let diff: string;
+      try {
+        diff = (await git("git", ["diff", "-U0", "--relative", "--no-color", "--no-ext-diff", "HEAD"], { cwd: root.fsPath, maxBuffer: 32 * 1024 * 1024 })).stdout;
+      } catch (err) {
+        return void vscode.window.showErrorMessage(`TraceDeck: git diff failed (${err instanceof Error ? err.message : err}).`);
+      }
+      if (!diff.trim()) return void vscode.window.showInformationMessage("TraceDeck: no uncommitted changes against HEAD.");
+      await openMarkdown(buildReviewMarkdown(units, graph, parseDiffRanges(diff)));
     }),
 
     vscode.commands.registerCommand("tracedeck.tour", async () => {

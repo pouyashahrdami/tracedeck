@@ -1,0 +1,36 @@
+import { describe, it, expect } from "vitest";
+import { buildGraph, buildReviewMarkdown, indexFile, parseDiffRanges } from "../src/index.js";
+
+const DIFF = `diff --git a/a.ts b/a.ts
+--- a/a.ts
++++ b/a.ts
+@@ -2,0 +3,2 @@ x
++a
++b
+@@ -9 +11 @@ y
+-c
++d
+diff --git a/gone.ts b/gone.ts
+--- a/gone.ts
++++ /dev/null
+@@ -1,3 +0,0 @@
+-x
+`;
+
+describe("parseDiffRanges", () => {
+  it("maps hunks to 0-based new-side ranges and ignores deleted files", () => {
+    expect([...parseDiffRanges(DIFF)]).toEqual([["a.ts", [[2, 3], [10, 10]]]]);
+  });
+});
+
+describe("buildReviewMarkdown", () => {
+  it("ranks changed functions by risk and lists unindexed files", async () => {
+    const src = `function a() {\n  fetch("/x");\n}\nfunction b() {\n  return 1;\n}\n`;
+    const units = await indexFile({ path: "a.ts", source: src, lang: "typescript" });
+    const md = buildReviewMarkdown(units, buildGraph(units), new Map([["a.ts", [[1, 1]]], ["README.md", [[0, 0]]]]));
+    expect(md).toContain("1 changed functions across 1 files");
+    expect(md).toContain("`a` (a.ts:1)");
+    expect(md).not.toContain("`b`");
+    expect(md).toContain("- README.md");
+  });
+});
