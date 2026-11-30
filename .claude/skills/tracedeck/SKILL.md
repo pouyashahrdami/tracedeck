@@ -1,9 +1,23 @@
 ---
 name: tracedeck
-description: Explain a function for the TraceDeck VS Code extension. Use when a prompt mentions TraceDeck or asks you to write a card to .tracedeck/inbox/.
+description: Explain a function for the TraceDeck VS Code extension, and check what a change reaches. Use when a prompt mentions TraceDeck, asks you to write a card to .tracedeck/inbox/, or before you edit a function that may touch payments, auth, the database, the network or shell execution.
 ---
 
-# TraceDeck card writer
+# TraceDeck
+
+## Before editing risky code
+Run `.tracedeck/bin/tracedeck blast <function>` (add `--json` for structured output). It lists everything that calls the function, the entry points it reaches, and the database, network, payment, auth or exec code on the path. `<function>` is a name, `Class.method`, or `path#name`; an ambiguous name prints the ids to choose from (exit 2).
+
+## Checking your work against the goal
+When you finish, run `.tracedeck/bin/tracedeck review --check --scope <folder>`, where `<folder>` is the folder the task was meant to touch. It ranks your uncommitted changes (new files included) by risk and exits 3, listing each violation, if any changed function is outside the folder: undo that edit or tell the user why it was needed. More rules, all enforced by `--check`:
+- `--forbid any` (or a list such as `network,exec`): fail if a changed function gains a database, network, filesystem, payment, auth or exec effect it did not have at HEAD.
+- `--max-risk medium`: fail if a changed function scores above that level.
+Without `--check` it only lists.
+
+## Subagents and git worktrees
+`.tracedeck/` is git-ignored, so a worktree checkout does not have the launcher. Use the main checkout's: `"$(git rev-parse --git-common-dir)/../.tracedeck/bin/tracedeck"`. It still indexes the worktree you run it from, so you see your own edits. Parallel runs are safe. The launcher exists once the extension has indexed the project.
+
+## Writing a card
 
 TraceDeck shows explanations on hover and CodeLens without touching source files.
 You supply the explanation as a JSON "card".

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- **Ask AI no longer types into an idle shell.** When the target is a terminal (a tab named after the AI, or "Active Terminal"), TraceDeck now checks that an AI program is actually running under that shell before typing. Otherwise it copies the prompt and warns. Before, a terminal that had dropped back to a bare zsh prompt received the whole prompt, and a multi-line prompt would have run line by line as commands.
+- **One line only.** When it does type into a terminal it sends a single-line pointer to the prompt saved under `.tracedeck/prompts/`, never the multi-line prompt itself.
+- **Limits.** The check uses `ps`, so on Windows TraceDeck always falls back to the clipboard for terminals. The generic "Active Terminal" target accepts any running program, not only AI tools.
+
 ## 0.4.0
 
 - **Agent CLI.** `.tracedeck/bin/tracedeck blast <function>` and `... review` give any agent with a shell (Claude Code, Codex, Cursor, subagents) the call graph, blast radius and risk-ranked change review, with no server and no memory while idle. Output is Markdown, or `--json` for `blast`. The extension writes the launcher (`tracedeck` for sh, `tracedeck.cmd` for Windows) on every index; it uses `node` from PATH, or the editor's own binary when there is none.

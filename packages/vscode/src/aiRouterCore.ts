@@ -103,3 +103,39 @@ export const needsSpill = (prompt: string): boolean => prompt.length > MAX_INLIN
 export function pointerPrompt(relPath: string): string {
   return `TraceDeck request. The full instructions are too long to paste, so they are in ${relPath}. Read that file and carry them out exactly. Write any JSON cards to the paths it names. Do not edit source files.`;
 }
+
+/** Command lines of every process below `rootPid`, from `ps -A -o pid=,ppid=,command=` output. */
+export function descendantCommands(psOutput: string, rootPid: number): string[] {
+  const kids = new Map<number, { pid: number; cmd: string }[]>();
+  for (const line of psOutput.split("\n")) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    if (m) kids.set(Number(m[2]), [...(kids.get(Number(m[2])) ?? []), { pid: Number(m[1]), cmd: m[3] }]);
+  }
+  const out: string[] = [];
+  const stack = [rootPid];
+  const seen = new Set(stack);
+  while (stack.length) {
+    for (const k of kids.get(stack.pop()!) ?? []) {
+      if (seen.has(k.pid)) continue;
+      seen.add(k.pid);
+      out.push(k.cmd);
+      stack.push(k.pid);
+    }
+  }
+  return out;
+}
+
+const AI_PROCESS: Partial<Record<ConcreteAiTarget, RegExp>> = {
+  claude: /(^|[\s/])claude(\s|$)/i,
+  codex: /(^|[\s/])codex(\s|$)/i,
+  antigravity: /(^|[\s/])(antigravity|agy)(\s|$)/i,
+};
+
+/**
+ * Whether a terminal's shell has an AI program running under it. Typing into an idle shell would run the prompt as commands,
+ * so TraceDeck only types when this is true. The generic "terminal" target accepts any running child program.
+ */
+export function terminalRunsAi(target: ConcreteAiTarget, commands: readonly string[]): boolean {
+  const re = AI_PROCESS[target];
+  return re ? commands.some((c) => re.test(c)) : commands.length > 0;
+}

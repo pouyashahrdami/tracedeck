@@ -1,7 +1,9 @@
 import * as vscode from "vscode";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { AI_TARGET_LABELS, needsSpill, pointerPrompt, resolveAiTarget, type AiTarget, type ResolvedAiTarget } from "./aiRouterCore.js";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { AI_TARGET_LABELS, descendantCommands, needsSpill, pointerPrompt, resolveAiTarget, terminalRunsAi, type AiTarget, type ResolvedAiTarget } from "./aiRouterCore.js";
 
 export type { AiTarget, ResolvedAiTarget };
 export { AI_TARGET_LABELS, resolveAiTarget };
@@ -35,6 +37,18 @@ function savePromptFile(prompt: string): string | undefined {
   // Names sort by time, so the oldest are first.
   for (const old of fs.readdirSync(dir).sort().slice(0, -PROMPTS_KEPT)) fs.rmSync(path.join(dir, old), { force: true });
   return path.posix.join(PROMPT_DIR, name);
+}
+
+/** True when an AI program is running under the terminal's shell. Not checked on Windows (no `ps`), so it answers false there. */
+async function terminalHasAi(term: vscode.Terminal, target: ResolvedAiTarget["target"]): Promise<boolean> {
+  const pid = await term.processId;
+  if (!pid || process.platform === "win32") return false;
+  try {
+    const { stdout } = await promisify(execFile)("ps", ["-A", "-o", "pid=,ppid=,command="], { maxBuffer: 16 * 1024 * 1024 });
+    return terminalRunsAi(target, descendantCommands(stdout, pid));
+  } catch {
+    return false;
+  }
 }
 
 export async function dispatchPromptToAi(fullPrompt: string, outPath?: string): Promise<ResolvedAiTarget> {
@@ -74,11 +88,20 @@ export async function dispatchPromptToAi(fullPrompt: string, outPath?: string): 
       active && active.name === resolved.terminalName
         ? active
         : vscode.window.terminals.find((t) => t.name === resolved.terminalName);
-    if (term) {
+    // Never type into a shell that has no AI running: the text would execute as commands. And send one line only (a pointer
+    // to the saved prompt), never the multi-line prompt itself.
+    const rel = term ? savePromptFile(fullPrompt) : undefined;
+    if (term && rel && (await terminalHasAi(term, resolved.target))) {
       term.show(true);
-      term.sendText(prompt, false);
-      vscode.window.showInformationMessage(`Sent prompt to ${resolved.label} terminal (${resolved.terminalName}).`);
+      term.sendText(pointerPrompt(rel), false);
+      vscode.window.showInformationMessage(`Sent prompt to ${resolved.label} terminal (${resolved.terminalName}). Press Enter there.`);
       return resolved;
+    }
+    if (term) {
+      vscode.window.showWarningMessage(
+        `No ${resolved.label} session is running in the "${resolved.terminalName}" terminal, so TraceDeck did not type into it. Prompt copied: start it and paste.`,
+      );
+      return { ...resolved, via: "clipboard" };
     }
   }
 

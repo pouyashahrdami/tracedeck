@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_INLINE_PROMPT_CHARS, needsSpill, pointerPrompt, resolveAiTarget } from "../src/aiRouterCore.js";
+import { descendantCommands, terminalRunsAi, MAX_INLINE_PROMPT_CHARS, needsSpill, pointerPrompt, resolveAiTarget } from "../src/aiRouterCore.js";
 
 describe("resolveAiTarget", () => {
   it("auto-detects claude, codex, antigravity, cursor, vscode-chat, terminal, and clipboard", () => {
@@ -44,5 +44,31 @@ describe("large prompts", () => {
     expect(needsSpill("x".repeat(MAX_INLINE_PROMPT_CHARS))).toBe(false);
     expect(needsSpill("x".repeat(MAX_INLINE_PROMPT_CHARS + 1))).toBe(true);
     expect(pointerPrompt(".tracedeck/prompts/p.md")).toContain(".tracedeck/prompts/p.md");
+  });
+});
+
+describe("terminal safety", () => {
+  const ps = [
+    "  100     1 /sbin/launchd",
+    "  200   100 /bin/zsh -l",          // an idle shell: the terminal's own process
+    "  300   100 /bin/zsh -l",          // another terminal, running claude
+    "  301   300 /Users/me/.local/bin/claude --resume",
+    "  302   301 node /x/mcp.js",
+    "  400   100 /bin/zsh -l",          // a terminal running vim
+    "  401   400 vim notes.md",
+  ].join("\n");
+
+  it("lists only what runs below the terminal's shell", () => {
+    expect(descendantCommands(ps, 200)).toEqual([]);
+    expect(descendantCommands(ps, 300)).toEqual(["/Users/me/.local/bin/claude --resume", "node /x/mcp.js"]);
+  });
+
+  it("types only into a terminal that is really running the chosen AI", () => {
+    expect(terminalRunsAi("claude", descendantCommands(ps, 200))).toBe(false); // idle shell, even if the tab is named "claude"
+    expect(terminalRunsAi("claude", descendantCommands(ps, 300))).toBe(true);
+    expect(terminalRunsAi("codex", descendantCommands(ps, 300))).toBe(false);
+    expect(terminalRunsAi("claude", descendantCommands(ps, 400))).toBe(false); // something else is running
+    expect(terminalRunsAi("terminal", descendantCommands(ps, 400))).toBe(true); // generic target: any running program
+    expect(terminalRunsAi("terminal", descendantCommands(ps, 200))).toBe(false);
   });
 });
