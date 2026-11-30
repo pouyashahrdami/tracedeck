@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+Rolls up 0.2.1 to 0.2.3 into the first public release since 0.1.x: folder-tree explain, branch-aware re-index, the graph only in the bottom Panel, cards checked against the call graph, and change review with marks, scope check, history and "why" (details below). README rewritten; the old screenshots were removed because they showed the previous UI.
+
 ## 0.2.3
 
 Review an agent's branch:

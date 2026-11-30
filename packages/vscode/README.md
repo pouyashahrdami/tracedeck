@@ -8,39 +8,41 @@ All explanations are stored as structured JSON cards inside `.tracedeck/` in you
 
 ---
 
-## Screenshots
-
-### Interactive Inspector & Call Graph
-![TraceDeck Inspector & Call Graph](https://raw.githubusercontent.com/pouyashahrdami/tracedeck/main/packages/vscode/media/screenshots/inspector-graph.png)
-
-### Execution Flow Trace
-![TraceDeck Flow Trace](https://raw.githubusercontent.com/pouyashahrdami/tracedeck/main/packages/vscode/media/screenshots/flow-trace.png)
-
-### Sidebar HUD
-![TraceDeck Sidebar HUD](https://raw.githubusercontent.com/pouyashahrdami/tracedeck/main/packages/vscode/media/screenshots/sidebar-hud.png)
-
----
-
 ## Features
 
-- **Zero-API-Key BYO-AI Workflow**: Route explanation prompts directly to your preferred AI tool (`claude`, `codex`, `antigravity`, `cursor`, `vscode-chat`, `terminal`, or `clipboard`). The agent writes a structured JSON card to `.tracedeck/inbox/` and TraceDeck ingests it automatically.
-- **Hover & CodeLens**: See a function's one-line summary, callers/callees count, criticality level, side-effect pills, and gotchas directly above or on hover in your editor.
-- **Developer Sidebar HUD**:
-  - Live unit search across the entire workspace.
-  - **Start** tab: entry points and high-fan-in hub functions so you know where to read first.
-  - **Effects** tab: group units by detected signals (`database`, `network`, `filesystem`, `payment`, `auth`) and card effects.
-  - **Recent** tab: recently explained units and active folder context strip.
-- **Interactive Inspector & Graph**:
-  - **Unit** & **File** pan/zoom SVG call graphs with edge highlighting and node tooltips.
-  - **Flow** tab: trace downstream execution paths from entry points with collapsible subtrees and an **Effects & Warnings** filter.
-  - **Copy MD** export and context-aware follow-up prompt chips.
+- **Zero-API-key, bring-your-own-AI**: prompts go to your own tool (`claude`, `codex`, `antigravity`, `cursor`, `vscode-chat`, `terminal`, or `clipboard`). The agent writes a JSON card to `.tracedeck/inbox/` and TraceDeck ingests it. Prompts over 6,000 characters are saved under `.tracedeck/prompts/`.
+- **Hover & CodeLens**: one-line summary, caller/callee counts, criticality, side-effect pills and gotchas on every function.
+- **One tree**: Files, Hotspots, Effects, Needs attention and Recent lenses, live search (`effect:db|net|fs|pay|sh`, `path:`), and coverage under the title.
+- **Inspector**: a dock in the Secondary Side Bar (VS Code 1.106+) that follows your cursor, and an editor tab. Both show a one-sentence risk summary, the Flow trace, and a Brief (summary, gotchas, inputs, outputs and effects) with an Ask box.
+- **Call Graph panel** in the bottom Panel: callers and callees of the current function, riskiest first.
+- **Cards checked against the code**: if a card says "calls X" or "called by X" and the call graph disagrees, the Brief shows "Not backed by the call graph".
+- **Explain a whole folder**: the sparkle on a folder covers every function and subfolder in one prompt.
+- **Stays current**: branch switches, pulls and rebases re-index automatically; unchanged files are not re-parsed.
+- **Blast radius** and a **Day 1 tour** (entry points, hubs, risky code).
+
+### Review an agent's (or a teammate's) changes
+
+`TraceDeck: Review uncommitted changes` ranks changed functions by risk and reach, and tags each with:
+
+- **untested**: no test reaches it (name-based, so treat it as a hint, not coverage).
+- **N commits in 90d by M authors**: how busy its file has been.
+- **why**: subjects of the last commits that touched its lines (top 8).
+- **✓ reviewed**: set with `Mark all changed functions as reviewed`; clears itself when that function's body changes.
+
+`Review uncommitted changes within a folder` flags every changed function outside the folder the work was meant to touch.
+
+## Limits
+
+- The call graph is name-based: a call to `save` links to every function named `save`.
+- Git history is per file and covers 90 days.
+- Git worktrees are not watched for branch changes.
 
 ## Getting Started
 
 1. Open a workspace containing TypeScript, JavaScript, Python, or SQL files.
 2. Open the **TraceDeck** icon in the Activity Bar (or run `TraceDeck: Enable for this workspace`).
 3. Click **Set up AI skill** (`tracedeck.installSkill`) so your AI assistant knows the `.tracedeck/inbox/` card schema.
-4. Click **Ask AI** on any function CodeLens, Explorer item, or Inspector button to generate an explanation card.
+4. Click **Ask AI** on any function CodeLens, tree item, or Inspector button to generate an explanation card.
 
 ## Supported Languages
 
@@ -51,13 +53,20 @@ All explanations are stored as structured JSON cards inside `.tracedeck/` in you
 
 ## Extension Settings
 
-- `tracedeck.aiTarget`: Choose which AI assistant receives prompts (`auto`, `claude`, `codex`, `antigravity`, `cursor`, `vscode-chat`, `terminal`, `clipboard`).
+- `tracedeck.aiTarget`: which AI receives prompts (`auto`, `claude`, `codex`, `antigravity`, `cursor`, `vscode-chat`, `terminal`, `clipboard`).
+- `tracedeck.followCursor`: let the dock follow the cursor.
 
 ## Main Commands
 
 - `TraceDeck: Enable for this workspace`
-- `TraceDeck: Open Inspector & Graph`
+- `TraceDeck: Show Inspector Dock` / `Show Call Graph Panel`
 - `TraceDeck: Ask AI to explain this function`
+- `TraceDeck: Ask AI to explain everything in this folder`
 - `TraceDeck: Explain top hubs`
+- `TraceDeck: Show blast radius`
+- `TraceDeck: Review uncommitted changes` / `...within a folder` / `Mark all changed functions as reviewed`
+- `TraceDeck: Generate Day 1 tour`
 - `TraceDeck: Set up AI skill in this project`
 - `TraceDeck: Select AI Target`
+
+Keybindings (editor focus): search `Cmd/Ctrl+Alt+T`, inspect `+G`, blast radius `+R`, ask `+A`.
