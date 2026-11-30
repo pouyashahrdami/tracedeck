@@ -13,6 +13,7 @@ export interface Criticality {
 const SENSITIVE_WEIGHT: Record<SensitiveTag, number> = {
   payment: 20,
   auth: 20,
+  exec: 12,
   database: 10,
   network: 8,
   filesystem: 8,

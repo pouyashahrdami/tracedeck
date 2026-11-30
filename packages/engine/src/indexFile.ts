@@ -52,7 +52,13 @@ export function hashBody(body: string): string {
 export async function indexFile(input: IndexInput): Promise<Unit[]> {
   const units = await parseUnits(input);
   // Redact after hashing so cards stay keyed to the real body, but secrets never reach prompts.
-  return units.map((u) => ({ ...u, body: redactSecrets(u.body) }));
+  // Duplicate qualified names (redefinitions) get `~2`, `~3`; the first keeps the plain id so existing cards stay valid.
+  const seen = new Map<string, number>();
+  return units.map((u) => {
+    const n = (seen.get(u.id) ?? 0) + 1;
+    seen.set(u.id, n);
+    return { ...u, id: n > 1 ? `${u.id}~${n}` : u.id, body: redactSecrets(u.body) };
+  });
 }
 
 async function parseUnits(input: IndexInput): Promise<Unit[]> {

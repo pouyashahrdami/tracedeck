@@ -1,0 +1,61 @@
+import { describe, it, expect } from "vitest";
+import { buildGraph, blastRadius, formatBlastMarkdown, indexFile } from "../src/index.js";
+
+const SRC = `export function main() { handle(); }
+function handle() { save(); }
+function save() { fetch("/x"); loop(); }
+function loop() { save(); }
+function alone() {}
+`;
+
+async function graphOf(source: string) {
+  const units = await indexFile({ path: "a.ts", source, lang: "typescript" });
+  return buildGraph(units);
+}
+
+describe("blastRadius", () => {
+  it("walks callers transitively, nearest first, and survives cycles", async () => {
+    const g = await graphOf(SRC);
+    const r = blastRadius("a.ts#save", g)!;
+    expect(r.affected.map((n) => [n.unit.name, n.depth])).toEqual([["handle", 1], ["loop", 1], ["main", 2]]);
+  });
+
+  it("reports entry points reached and sensitive tags on the path", async () => {
+    const r = blastRadius("a.ts#save", await graphOf(SRC))!;
+    expect(r.entryPoints.map((n) => n.unit.name)).toEqual(["main"]);
+    expect(r.sensitive.network?.map((u) => u.name)).toEqual(["save"]);
+  });
+
+  it("handles a unit nobody calls and an unknown id", async () => {
+    const g = await graphOf(SRC);
+    expect(blastRadius("a.ts#alone", g)!.affected).toEqual([]);
+    expect(formatBlastMarkdown(blastRadius("a.ts#alone", g)!)).toContain("Nothing in the indexed code calls this");
+    expect(blastRadius("nope", g)).toBeUndefined();
+  });
+
+  it("formats a readable markdown report", async () => {
+    const md = formatBlastMarkdown(blastRadius("a.ts#save", await graphOf(SRC))!);
+    expect(md).toContain("**3** units");
+    expect(md).toContain("## Entry points reached");
+    expect(md).toContain("**network**");
+  });
+});
+
+describe("duplicate ids", () => {
+  it("keeps the first id plain and suffixes later redefinitions", async () => {
+    const units = await indexFile({ path: "a.py", lang: "python", source: "def f():\n    pass\n\ndef f():\n    pass\n" });
+    expect(units.map((u) => u.id)).toEqual(["a.py#f", "a.py#f~2"]);
+  });
+});
+
+describe("new sensitive tags", () => {
+  it("tags process execution and pool queries", async () => {
+    const units = await indexFile({ path: "a.ts", lang: "typescript", source: `function a() { execSync("ls"); }\nfunction b() { pool.query("x"); }\nfunction c() { re.exec(s); }` });
+    const g = buildGraph(units);
+    const { computeSignals } = await import("../src/index.js");
+    const tags = Object.fromEntries(units.map((u) => [u.name, computeSignals(u, g).sensitive]));
+    expect(tags.a).toContain("exec");
+    expect(tags.b).toContain("database");
+    expect(tags.c).not.toContain("exec");
+  });
+});
