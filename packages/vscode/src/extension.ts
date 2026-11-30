@@ -1,11 +1,11 @@
 import * as vscode from "vscode";
 import path from "node:path";
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import {
-  indexFile, buildGraph, computeSignals, scoreCriticality, packContext, buildPrompt, buildFollowUpPrompt,
+  indexFiles, buildGraph, computeSignals, scoreCriticality, packContext, buildPrompt, buildFollowUpPrompt,
   ingestInbox, unitKey, createCardStore,
   createFolderStore, ingestFolderInbox,
-  type Unit, type Lang, type Graph, type Card, type CardStore, type FolderStore,
+  type Unit, type Lang, type Graph, type IndexFilesInput, type UnitCache, type Card, type CardStore, type FolderStore,
 } from "../../engine/src/index.ts";
 import { InspectorController, type InspectorCallbacks } from "./inspector.ts";
 import { DockProvider } from "./dock.ts";
@@ -15,6 +15,7 @@ import { AI_TARGET_LABELS, dispatchPromptToAi, getConfiguredAiTarget } from "./a
 import { ExplorerProvider, UnitNode, type ExplorerFilter } from "./sidebar.ts";
 import { findUnitAtCursor } from "./sidebarCore.ts";
 import { registerCommands } from "./commands.ts";
+import { watchGit } from "./gitWatch.ts";
 
 const LANG: Record<string, Lang> = {
   typescript: "typescript", typescriptreact: "tsx",
@@ -199,6 +200,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     graphPanel.refresh();
   };
 
+  const unitCache: UnitCache = new Map();
   let reindexGen = 0;
   async function reindex() {
     const gen = ++reindexGen;
@@ -207,23 +209,27 @@ export function activate(ctx: vscode.ExtensionContext) {
     const found = await vscode.workspace.findFiles("**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,sql}", IGNORE, MAX_FILES);
     if (found.length >= MAX_FILES) warn(`indexed only the first ${MAX_FILES} files; the rest are not covered.`);
     const files = found.filter((u) => !SECRET.test(u.fsPath) && !GENERATED.test(u.fsPath));
-    const all: Unit[] = [];
+    const inputs: IndexFilesInput[] = [];
     const failed: string[] = [];
     for (const f of files) {
       const lang = EXT_LANG[path.extname(f.fsPath)];
       if (!lang) continue;
       const rel = path.relative(root!.fsPath, f.fsPath);
       try {
-        if (statSync(f.fsPath).size > MAX_FILE_BYTES) {
+        const st = statSync(f.fsPath);
+        if (st.size > MAX_FILE_BYTES) {
           log.appendLine(`skipped (over ${MAX_FILE_BYTES / 1000} KB): ${rel}`);
           continue;
         }
-        all.push(...(await indexFile({ path: rel, source: readFileSync(f.fsPath, "utf8"), lang })));
+        inputs.push({ path: rel, lang, stamp: `${st.mtimeMs}:${st.size}`, read: () => readFileSync(f.fsPath, "utf8") });
       } catch (err) {
         failed.push(rel);
         log.appendLine(`index failed: ${rel}: ${err instanceof Error ? err.message : err}`);
       }
     }
+    const { units: all, failed: parseFailed } = await indexFiles(inputs, unitCache);
+    for (const f of parseFailed) log.appendLine(`index failed: ${f.path}: ${f.error}`);
+    failed.push(...parseFailed.map((f) => f.path));
     if (gen !== reindexGen) return; // a newer run started; its result wins
     units = all;
     graph = buildGraph(all);
@@ -369,6 +375,12 @@ export function activate(ctx: vscode.ExtensionContext) {
       saveTimer = setTimeout(() => { indexing = reindex(); }, 500);
     }),
   );
+
+  // A checkout/pull/rebase rewrites many files without a save, so re-index when git moves HEAD.
+  const gitDir = path.join(root.fsPath, ".git");
+  if (existsSync(gitDir) && statSync(gitDir).isDirectory()) {
+    ctx.subscriptions.push({ dispose: watchGit(gitDir, () => { if (consented()) indexing = reindex(); }) });
+  }
 
   if (consented()) void ensureIndex();
 }

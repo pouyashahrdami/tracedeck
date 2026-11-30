@@ -13,7 +13,7 @@ import {
 import { primaryAction, riskSentence } from "./dockCore.js";
 import { esc } from "./inspectorCore.js";
 
-export type DockTab = "brief" | "graph" | "flow";
+export type DockTab = "brief" | "flow";
 
 export interface DockState {
   graph: Graph;
@@ -97,24 +97,6 @@ function renderBrief(s: DockState, u: Unit): string {
   </div>`;
 }
 
-function renderGraph(s: DockState, u: Unit): string {
-  const callers = s.graph.callersOf(u.id);
-  const callees = s.graph.calleesOf(u.id);
-  const list = (units: Unit[], label: string) => {
-    const shown = units.slice(0, 6);
-    const rest = units.slice(6);
-    return `<div class="cap">${label} · ${units.length}</div>
-      ${units.length === 0 ? `<div class="dim small pad">None in the index.</div>` : ""}
-      <div class="rows">${shown.map((x) => unitRow(x, s)).join("")}</div>
-      ${rest.length ? `<details class="rest"><summary>Show ${rest.length} more</summary><div class="rows">${rest.map((x) => unitRow(x, s)).join("")}</div></details>` : ""}`;
-  };
-  return `<div class="hood">
-    ${list(callers, "Called by")}
-    <div class="me">${icon("jump")}<span class="mono">${esc(u.name)}</span></div>
-    ${list(callees, "Calls")}
-  </div>`;
-}
-
 export function renderFlow(s: Pick<DockState, "graph" | "flowDirection" | "getCard">, u: Unit): string {
   const flow = traceFlow(s.graph, u.id, { direction: s.flowDirection });
   const unique = [...new Map(flow.steps.map((st) => [st.unit.id, st.unit])).values()];
@@ -137,12 +119,12 @@ export function renderFlow(s: Pick<DockState, "graph" | "flowDirection" | "getCa
 export function renderDock(s: DockState): string {
   const nonce = crypto.randomBytes(16).toString("hex");
   const u = s.unit;
-  const tabs = (["brief", "graph", "flow"] as const)
+  const tabs = (["brief", "flow"] as const)
     .map((t) => `<button role="tab" data-act="tab" data-tab="${t}" aria-selected="${s.tab === t}">${t[0]!.toUpperCase() + t.slice(1)}</button>`)
     .join("");
   const body = !u
     ? `<div class="empty">Put the cursor inside a function to see it here.</div>`
-    : s.tab === "graph" ? renderGraph(s, u) : s.tab === "flow" ? renderFlow(s, u) : renderBrief(s, u);
+    : s.tab === "flow" ? renderFlow(s, u) : renderBrief(s, u);
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
 <style nonce="${nonce}">${DOCK_CSS}</style></head><body>
@@ -211,11 +193,6 @@ button:disabled{opacity:.4;cursor:default}
 .step.sel{background:var(--vscode-list-inactiveSelectionBackground)}
 .row .lbl,.step .lbl{overflow:hidden;text-overflow:ellipsis;flex:none;max-width:62%}
 .row .desc,.step .desc{color:var(--dim);overflow:hidden;text-overflow:ellipsis;font-size:calc(var(--vscode-font-size)*.92)}
-.hood .row{padding-left:30px}
-.hood .row::before{content:"";position:absolute;left:19px;top:0;bottom:0;width:1px;background:var(--edge)}
-.hood .row::after{content:"";position:absolute;left:19px;top:11px;width:7px;height:1px;background:var(--edge)}
-.me{margin:6px 12px;padding:4px 8px;border:1px solid var(--vscode-focusBorder);background:var(--vscode-list-activeSelectionBackground);color:var(--vscode-list-activeSelectionForeground);border-radius:2px;display:flex;gap:6px;align-items:center;font-weight:600}
-.rest summary{padding:2px 12px 2px 30px;color:var(--acc);cursor:pointer}
 .seg{display:flex;gap:14px;padding:6px 12px}
 .seg button{color:var(--dim);border-bottom:1px solid transparent}.seg button[aria-pressed="true"]{color:var(--vscode-foreground);border-color:var(--vscode-foreground)}
 .step{padding-left:calc(12px + var(--d,0)*14px)}

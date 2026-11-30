@@ -86,7 +86,7 @@ export class DockProvider implements vscode.WebviewViewProvider, vscode.Disposab
     const cur = this.current;
     switch (m.type) {
       case "tab":
-        if (m.tab === "brief" || m.tab === "graph" || m.tab === "flow") { this.tab = m.tab; this.refresh(); }
+        if (m.tab === "brief" || m.tab === "flow") { this.tab = m.tab; this.refresh(); }
         break;
       case "dir":
         this.flowDirection = m.dir === "upstream" ? "upstream" : "downstream";

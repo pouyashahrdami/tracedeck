@@ -23,11 +23,6 @@ describe("renderDock", () => {
     expect(html).toContain("Ask AI");
     expect(html).toContain("Ask Claude Code about work");
   });
-  it("graph lists callers and callees as clickable rows", () => {
-    const html = renderDock(state({ tab: "graph" }));
-    expect(html).toContain('data-id="src/a.ts#main"');
-    expect(html).toContain('data-id="src/a.ts#leaf"');
-  });
   it("flow lists steps and flags the missing explanations", () => {
     const html = renderDock(state({ tab: "flow" }));
     expect(html).toContain("have no current explanation");
