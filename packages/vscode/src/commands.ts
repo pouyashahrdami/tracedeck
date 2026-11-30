@@ -240,7 +240,7 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
         { label: "Stale (code changed)", description: current === "stale" ? "Current" : undefined, filter: "stale" },
         { label: "Unexplained", description: current === "unexplained" ? "Current" : undefined, filter: "unexplained" },
       ];
-      const pick = await vscode.window.showQuickPick(items, { placeHolder: "Filter Codebase Explorer" });
+      const pick = await vscode.window.showQuickPick(items, { placeHolder: "Filter the TraceDeck tree" });
       if (pick) applyFilter(pick.filter);
     }),
 
