@@ -2,13 +2,17 @@
 
 ## 0.2.0
 
+- **Large prompts** no longer hit paste limits: past 6,000 characters the full prompt is saved under `.tracedeck/prompts/` and your AI gets a one-line instruction to read it.
+- **Inspector dock** in the Secondary Side Bar: follows your cursor with a Brief (risk sentence, summary, gotchas, one action), a Graph of callers and callees, and a Flow trace, plus an Ask box. The editor-area Inspector is still available ("Open in editor"). Requires VS Code 1.106 or newer.
+- **Editor Inspector redesigned** to match: a slim toolbar (Back, Forward, Unit/File/Flow), a one-sentence risk summary, the graph with each function drawn once and the riskiest neighbours first, and a right rail with Brief, Inputs, Outputs and effects, and an Ask box. Removed: 2-hop view, zoom buttons and the follow-up chips.
+- **Call Graph panel** in the bottom Panel: a wide left-to-right graph of callers and callees for the dock's current function, riskiest neighbours first, each function drawn once, with "+N more" to expand. Click a node to open it.
+- **One tree** replaces the sidebar HUD and Explorer. A lens switcher shows Files, Hotspots, Effects, Needs attention, or Recent; coverage is shown under the title; clicking a function reveals it and updates the dock.
+- **Search** is now a live picker that understands `effect:db|net|fs|pay|sh` and `path:`.
 - **Blast radius**: "TraceDeck: Show blast radius" lists every function that can reach the one under the cursor, the entry points it affects, and database/network/payment/auth/exec code on the path. Also in the editor context menu.
 - **Day 1 tour**: "TraceDeck: Generate Day 1 tour" produces a reading checklist (entry points, hubs, risky code, folders).
-- **Search**: "TraceDeck: Search functions" quick-pick, also the status bar click target.
 - **Keybindings**: search `Cmd/Ctrl+Alt+T`, inspect `+G`, blast radius `+R`, ask `+A` (editor focus).
 - **First run**: sidebar welcome and a 5-step walkthrough.
 - **Status bar** shows indexing, function count, or index errors.
-- **Sidebar search** is keyboard-driven (Arrow keys, Enter, Escape) with visible focus outlines.
 - New `exec` sensitive tag (child_process, subprocess, eval) and wider network/database/auth detection.
 - Redefined functions get `~2`, `~3` id suffixes instead of colliding; existing cards stay valid.
 - `cards.json` is parsed once until it changes on disk, which speeds up large repos.

@@ -304,3 +304,28 @@ export function groupByEffect(
     }))
     .sort((a, b) => b.units.length - a.units.length || a.effect.localeCompare(b.effect));
 }
+
+export type Lens = "files" | "hotspots" | "effects" | "attention" | "recent";
+export const LENS_LABELS: Record<Lens, string> = {
+  files: "Files",
+  hotspots: "Hotspots",
+  effects: "Effects",
+  attention: "Needs attention",
+  recent: "Recent",
+};
+
+/** What deserves a look first: explanations gone stale, and high-risk code nobody has explained. */
+export function attentionGroups(
+  units: readonly Unit[],
+  getStatus: (u: Unit) => UnitStatusInfo,
+  levelOf: (u: Unit) => "HIGH" | "MEDIUM" | "LOW",
+): { stale: Unit[]; risky: Unit[] } {
+  const stale: Unit[] = [];
+  const risky: Unit[] = [];
+  for (const u of units) {
+    const { status } = getStatus(u);
+    if (status === "stale") stale.push(u);
+    else if (status === "unexplained" && levelOf(u) === "HIGH") risky.push(u);
+  }
+  return { stale, risky };
+}

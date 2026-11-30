@@ -94,3 +94,12 @@ export function resolveAiTarget(
   }
   return { target: "clipboard", via: "clipboard", label: AI_TARGET_LABELS.clipboard };
 }
+
+/** Chat boxes and terminals choke on big pastes; past this size the prompt goes to a file and only a pointer is sent. */
+export const MAX_INLINE_PROMPT_CHARS = 6000;
+
+export const needsSpill = (prompt: string): boolean => prompt.length > MAX_INLINE_PROMPT_CHARS;
+
+export function pointerPrompt(relPath: string): string {
+  return `TraceDeck request. The full instructions are too long to paste, so they are in ${relPath}. Read that file and carry them out exactly. Write any JSON cards to the paths it names. Do not edit source files.`;
+}

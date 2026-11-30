@@ -7,12 +7,13 @@ import {
   createFolderStore, ingestFolderInbox,
   type Unit, type Lang, type Graph, type Card, type CardStore, type FolderStore,
 } from "../../engine/src/index.ts";
-import { InspectorController } from "./inspector.ts";
+import { InspectorController, type InspectorCallbacks } from "./inspector.ts";
+import { DockProvider } from "./dock.ts";
+import { GraphPanelProvider } from "./graphPanel.ts";
 import { truncate } from "./inspectorView.ts";
 import { AI_TARGET_LABELS, dispatchPromptToAi, getConfiguredAiTarget } from "./aiRouter.ts";
 import { ExplorerProvider, UnitNode, type ExplorerFilter } from "./sidebar.ts";
 import { findUnitAtCursor } from "./sidebarCore.ts";
-import { SidebarHudProvider } from "./sidebarHud.ts";
 import { registerCommands } from "./commands.ts";
 
 const LANG: Record<string, Lang> = {
@@ -59,7 +60,7 @@ export function activate(ctx: vscode.ExtensionContext) {
 
   function recordTrail(u: Unit) {
     trailIds = [u.id, ...trailIds.filter((id) => id !== u.id)].slice(0, 20);
-    hud.refresh();
+    if (explorer.getLens() === "recent") explorer.refresh();
   }
 
   async function revealUnit(u: Unit) {
@@ -74,7 +75,7 @@ export function activate(ctx: vscode.ExtensionContext) {
   }
 
   let lastPrompt = "";
-  const inspector = new InspectorController({
+  const aiActions: InspectorCallbacks = {
     getGraph: () => graph,
     getCard: (u) => store.get(u),
     onAsk: (id) => void vscode.commands.executeCommand("tracedeck.ask", id),
@@ -96,8 +97,21 @@ export function activate(ctx: vscode.ExtensionContext) {
       lastPrompt = `${p.system}\n\n${p.user}`;
       await dispatchPromptToAi(lastPrompt);
     },
+  };
+  const inspector = new InspectorController(aiActions);
+  const dock = new DockProvider({
+    ...aiActions,
+    onOpenEditor: (id) => void vscode.commands.executeCommand("tracedeck.inspect", id),
+    onBlast: (id) => void vscode.commands.executeCommand("tracedeck.blastRadius", id),
   });
-  ctx.subscriptions.push(inspector);
+  const graphPanel = new GraphPanelProvider({
+    getGraph: () => graph,
+    getCard: (u) => store.get(u),
+    getCurrentUnitId: () => dock.currentUnitId,
+    onSelect: (id) => void vscode.commands.executeCommand("tracedeck.revealUnit", id),
+    onJump: (id) => { const u = units.find((x) => x.id === id); if (u) jumpToUnit(u); },
+  });
+  ctx.subscriptions.push(inspector, dock, graphPanel, dock.onDidChangeUnit((id) => graphPanel.setUnit(id)));
 
   const consented = () => ctx.workspaceState.get<boolean>(CONSENT_KEY) === true;
 
@@ -115,58 +129,26 @@ export function activate(ctx: vscode.ExtensionContext) {
   };
 
   const explorer = new ExplorerProvider({
+    isConsented: consented,
     getUnits: nonClassUnits,
+    getGraph: () => graph,
+    getCard: (u) => store.get(u)?.card,
+    getTrail: () => trailIds.map((id) => units.find((u) => u.id === id)).filter((u): u is Unit => !!u),
     getStatus: getUnitStatus,
     getFolderStatus,
   });
 
-  const applyFilter = (f: ExplorerFilter) => {
-    explorer.setFilter(f);
-    hud.refresh();
-  };
+  const applyFilter = (f: ExplorerFilter) => explorer.setFilter(f);
 
-  const getActiveContext = () => {
+  const unitAtCursor = () => {
     const ed = vscode.window.activeTextEditor;
-    if (!ed) return {};
-    const rel = path.relative(root.fsPath, ed.document.uri.fsPath);
-    const unit = findUnitAtCursor(units, rel, ed.selection.active.line);
-    return { filePath: rel, unit };
+    if (!ed) return undefined;
+    return findUnitAtCursor(units, path.relative(root.fsPath, ed.document.uri.fsPath), ed.selection.active.line);
   };
-
-  const hud = new SidebarHudProvider({
-    isConsented: consented,
-    getUnits: nonClassUnits,
-    getGraph: () => graph,
-    getCard: (u) => store.get(u),
-    getFolderCard: (folderPath) => {
-      const hit = folderStore.get(folderPath, units);
-      return hit ? { role: hit.card.role, status: hit.status } : undefined;
-    },
-    getStatus: getUnitStatus,
-    getTrail: () => trailIds.map((id) => units.find((u) => u.id === id)).filter((u): u is Unit => !!u),
-    getFilter: () => explorer.getFilter(),
-    getActiveContext,
-    onEnable: () => void vscode.commands.executeCommand("tracedeck.enable"),
-    onInstallSkill: () => void vscode.commands.executeCommand("tracedeck.installSkill"),
-    onPickAiTarget: () => void vscode.commands.executeCommand("tracedeck.pickAiTarget"),
-    onSetFilter: applyFilter,
-    onAsk: (id) => void vscode.commands.executeCommand("tracedeck.ask", id),
-    onInspect: (id) => void vscode.commands.executeCommand("tracedeck.inspect", id),
-    onTraceFlow: (id) => {
-      if (!consented()) return;
-      trailIds = [id, ...trailIds.filter((x) => x !== id)].slice(0, 12);
-      inspector.open(id, true, "flow");
-      hud.refresh();
-    },
-    onJump: jumpToUnit,
-    onExplainFile: (filePath) => void vscode.commands.executeCommand("tracedeck.explainFile", filePath),
-    onExplainFolder: (folderPath) => void vscode.commands.executeCommand("tracedeck.explainFolder", folderPath),
-    onExplainFolderFunctions: (folderPath) => void vscode.commands.executeCommand("tracedeck.explainFolderFunctions", folderPath),
-    onExplainTopHubs: () => void vscode.commands.executeCommand("tracedeck.explainTopHubs"),
-  });
 
   const explorerView = vscode.window.createTreeView("tracedeck.explorer", { treeDataProvider: explorer });
   explorer.attachView(explorerView);
+  void vscode.commands.executeCommand("setContext", "tracedeck.lens", explorer.getLens());
 
   const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
   statusBar.command = "tracedeck.search";
@@ -186,30 +168,24 @@ export function activate(ctx: vscode.ExtensionContext) {
   updateStatusBar();
 
   let cursorTimer: ReturnType<typeof setTimeout> | undefined;
-  let lastActiveKey = "";
-  const scheduleHudRefresh = () => {
+  const scheduleDockFollow = () => {
     if (!vscode.workspace.getConfiguration("tracedeck").get<boolean>("followCursor", true)) return;
     if (cursorTimer) clearTimeout(cursorTimer);
-    cursorTimer = setTimeout(() => {
-      const active = getActiveContext();
-      const nextKey = `${active.filePath ?? ""}|${active.unit?.id ?? ""}`;
-      if (nextKey === lastActiveKey) return;
-      lastActiveKey = nextKey;
-      hud.refresh();
-    }, 120);
+    cursorTimer = setTimeout(() => dock.follow(unitAtCursor()?.id), 120);
   };
 
   ctx.subscriptions.push(
     statusBar,
     explorerView,
     { dispose: () => { if (cursorTimer) clearTimeout(cursorTimer); } },
-    vscode.window.registerWebviewViewProvider("tracedeck.hud", hud),
-    vscode.window.onDidChangeActiveTextEditor(scheduleHudRefresh),
-    vscode.window.onDidChangeTextEditorSelection(scheduleHudRefresh),
+    vscode.window.registerWebviewViewProvider("tracedeck.dock", dock, { webviewOptions: { retainContextWhenHidden: true } }),
+    vscode.window.registerWebviewViewProvider("tracedeck.graph", graphPanel, { webviewOptions: { retainContextWhenHidden: true } }),
+    vscode.window.onDidChangeActiveTextEditor(scheduleDockFollow),
+    vscode.window.onDidChangeTextEditorSelection(scheduleDockFollow),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("tracedeck.aiTarget")) {
         updateStatusBar();
-        hud.refresh();
+        dock.refresh();
         inspector.refresh();
       }
     }),
@@ -219,7 +195,8 @@ export function activate(ctx: vscode.ExtensionContext) {
     changed.fire();
     inspector.refresh();
     explorer.refresh();
-    hud.refresh();
+    dock.refresh();
+    graphPanel.refresh();
   };
 
   let reindexGen = 0;
@@ -269,7 +246,7 @@ export function activate(ctx: vscode.ExtensionContext) {
       { modal: true }, "Enable for this workspace");
     if (!pick) return false;
     await ctx.workspaceState.update(CONSENT_KEY, true);
-    hud.refresh();
+    explorer.refresh();
     void ensureIndex();
     return true;
   }
@@ -314,7 +291,7 @@ export function activate(ctx: vscode.ExtensionContext) {
 
   ctx.subscriptions.push(
     ...registerCommands({
-      root, dir, store, folderStore, explorer, inspector,
+      root, dir, store, folderStore, explorer, inspector, dock,
       units: () => units,
       graph: () => graph,
       lastPrompt: () => lastPrompt,

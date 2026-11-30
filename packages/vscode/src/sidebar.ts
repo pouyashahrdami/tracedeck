@@ -1,10 +1,15 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
-import type { Unit } from "../../engine/src/index.js";
+import { computeSignals, rankHubs, scoreCriticality, type Card, type Graph, type Unit } from "../../engine/src/index.js";
 import {
+  LENS_LABELS,
+  attentionGroups,
   buildFolderTree,
+  computeCoverage,
+  groupByEffect,
   groupUnitsByFile,
   type ExplorerFilter,
+  type Lens,
   type FileGroup,
   type FolderTreeItem,
   type TreeEntry,
@@ -13,10 +18,14 @@ import {
   type UnitStatusInfo,
 } from "./sidebarCore.js";
 
-export type { ExplorerFilter, FileGroup, UnitEntry, UnitStatus, UnitStatusInfo };
+export type { ExplorerFilter, FileGroup, Lens, UnitEntry, UnitStatus, UnitStatusInfo };
 
 export interface SidebarDeps {
+  isConsented(): boolean;
   getUnits(): Unit[];
+  getGraph(): Graph;
+  getCard(unit: Unit): Card | undefined;
+  getTrail(): Unit[];
   getStatus(unit: Unit): UnitStatusInfo;
   getFolderStatus?(folderPath: string): { role: string; stale: boolean } | undefined;
 }
@@ -27,8 +36,9 @@ function statusIcon(status: UnitStatus): vscode.ThemeIcon {
   return new vscode.ThemeIcon("circle-outline");
 }
 
-function inspectCommand(unitId: string): vscode.Command {
-  return { command: "tracedeck.inspect", title: "Inspect", arguments: [unitId] };
+/** Click = reveal in the editor and show it in the Inspector dock. */
+function revealCommand(unitId: string): vscode.Command {
+  return { command: "tracedeck.revealUnit", title: "Show", arguments: [unitId] };
 }
 
 class SimpleNode extends vscode.TreeItem {
@@ -65,14 +75,23 @@ export class FileNode extends vscode.TreeItem {
 export class UnitNode extends vscode.TreeItem {
   public readonly unit: Unit;
 
-  constructor(entry: UnitEntry) {
+  constructor(entry: UnitEntry, prefix = "") {
     super(entry.unit.name, vscode.TreeItemCollapsibleState.None);
     this.unit = entry.unit;
-    this.description = entry.summary ?? "Unexplained";
+    this.description = `${prefix}${entry.summary ?? "Unexplained"}`;
     this.tooltip = `${entry.unit.qualifiedName} (${entry.unit.path}:${entry.unit.startLine + 1})\n${entry.summary ?? "Click to inspect or ask AI"}`;
     this.iconPath = statusIcon(entry.status);
-    this.command = inspectCommand(entry.unit.id);
+    this.command = revealCommand(entry.unit.id);
     this.contextValue = "unit";
+  }
+}
+
+/** A collapsible bucket of functions (an effect, "Stale", ...). */
+class GroupNode extends vscode.TreeItem {
+  constructor(label: string, icon: vscode.ThemeIcon, public readonly children: UnitNode[]) {
+    super(label, vscode.TreeItemCollapsibleState.Expanded);
+    this.description = String(children.length);
+    this.iconPath = icon;
   }
 }
 
@@ -84,17 +103,29 @@ export class ExplorerProvider implements vscode.TreeDataProvider<vscode.TreeItem
   private readonly emitter = new vscode.EventEmitter<void>();
   readonly onDidChangeTreeData = this.emitter.event;
   private filter: ExplorerFilter = "all";
+  private lens: Lens = "files";
   private view: vscode.TreeView<vscode.TreeItem> | undefined;
 
   constructor(private readonly deps: SidebarDeps) {}
 
   attachView(view: vscode.TreeView<vscode.TreeItem>): void {
     this.view = view;
-    this.syncViewDescription();
+    this.syncView();
   }
 
   refresh(): void {
+    this.syncView();
     this.emitter.fire();
+  }
+
+  getLens(): Lens {
+    return this.lens;
+  }
+
+  setLens(lens: Lens): void {
+    this.lens = lens;
+    void vscode.commands.executeCommand("setContext", "tracedeck.lens", lens);
+    this.refresh();
   }
 
   getTreeItem(element: vscode.TreeItem): vscode.TreeItem {
@@ -107,34 +138,72 @@ export class ExplorerProvider implements vscode.TreeDataProvider<vscode.TreeItem
 
   setFilter(filter: ExplorerFilter): void {
     this.filter = filter;
-    this.syncViewDescription();
-    this.emitter.fire();
+    this.refresh();
   }
 
-  private syncViewDescription(): void {
+  private syncView(): void {
     if (!this.view) return;
-    this.view.description = this.filter === "all" ? undefined : `Filter: ${this.filter}`;
+    const units = this.deps.getUnits();
+    const cov = computeCoverage(units, (u) => this.deps.getStatus(u));
+    this.view.description = this.lens === "files" && this.filter !== "all" ? `${LENS_LABELS.files} · ${this.filter}` : LENS_LABELS[this.lens];
+    this.view.message = cov.total
+      ? `${cov.explained} of ${cov.total} explained${cov.stale ? ` · ${cov.stale} stale` : ""}`
+      : undefined;
+  }
+
+  private entry(u: Unit): UnitEntry {
+    const info = this.deps.getStatus(u);
+    return { unit: u, status: info.status, summary: info.summary };
+  }
+
+  private units(list: Unit[], prefix: (u: Unit) => string = () => ""): UnitNode[] {
+    return list.map((u) => new UnitNode(this.entry(u), prefix(u)));
+  }
+
+  private empty(text: string): vscode.TreeItem[] {
+    return [new SimpleNode(text, new vscode.ThemeIcon("info"))];
   }
 
   getChildren(element?: vscode.TreeItem): vscode.TreeItem[] {
+    if (element instanceof GroupNode) return element.children;
     if (element instanceof FolderNode) {
       return element.folder.children.map((c) => toTreeNode(c, this.deps.getFolderStatus));
     }
     if (element instanceof FileNode) {
       return element.group.units.map((entry) => new UnitNode(entry));
     }
-    const groups = groupUnitsByFile(
-      this.deps.getUnits(),
-      (u) => this.deps.getStatus(u),
-      this.filter,
-    );
+    if (!this.deps.isConsented()) return []; // lets the welcome view show its Enable button
+    const units = this.deps.getUnits();
+    const graph = this.deps.getGraph();
+    switch (this.lens) {
+      case "hotspots": {
+        const hubs = rankHubs(graph, 25);
+        if (!hubs.length) return this.empty("No functions call each other yet");
+        const callers = new Map(hubs.map((h) => [h.unit.id, h.callers]));
+        return this.units(hubs.map((h) => h.unit), (u) => `${callers.get(u.id)} callers · `);
+      }
+      case "effects": {
+        const buckets = groupByEffect(units, graph, (u) => this.deps.getStatus(u), (u) => this.deps.getCard(u));
+        if (!buckets.length) return this.empty("No database, network, filesystem or auth effects found");
+        return buckets.map((b) => new GroupNode(b.effect, new vscode.ThemeIcon("symbol-event"), this.units(b.units.map((x) => x.unit))));
+      }
+      case "attention": {
+        const g = attentionGroups(units, (u) => this.deps.getStatus(u), (u) => scoreCriticality(computeSignals(u, graph)).level);
+        const out: vscode.TreeItem[] = [];
+        if (g.stale.length) out.push(new GroupNode("Stale: code changed since explained", new vscode.ThemeIcon("warning", new vscode.ThemeColor("editorWarning.foreground")), this.units(g.stale)));
+        if (g.risky.length) out.push(new GroupNode("High risk, unexplained", new vscode.ThemeIcon("flame", new vscode.ThemeColor("errorForeground")), this.units(g.risky)));
+        return out.length ? out : this.empty("Nothing needs attention");
+      }
+      case "recent": {
+        const trail = this.deps.getTrail();
+        return trail.length ? this.units(trail) : this.empty("Functions you open will show up here");
+      }
+      default:
+        break;
+    }
+    const groups = groupUnitsByFile(units, (u) => this.deps.getStatus(u), this.filter);
     if (groups.length === 0) {
-      return [
-        new SimpleNode(
-          this.filter === "all" ? "No indexed files yet" : `No ${this.filter} units`,
-          new vscode.ThemeIcon("info"),
-        ),
-      ];
+      return this.empty(this.filter === "all" ? "No indexed files yet" : `No ${this.filter} units`);
     }
     return buildFolderTree(groups).map((c) => toTreeNode(c, this.deps.getFolderStatus));
   }

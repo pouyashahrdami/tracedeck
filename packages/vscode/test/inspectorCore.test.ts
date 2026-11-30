@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildSmartFollowUpChips,
-  computeFlowTreeMeta,
-  formatUnitMarkdown,
-  linkifySymbols,
-} from "../src/inspectorCore.js";
+import { formatUnitMarkdown, linkifySymbols } from "../src/inspectorCore.js";
 import type { Unit } from "../../engine/src/index.js";
 
 function makeUnit(id: string, name: string, path = "src/a.ts"): Unit {
@@ -42,21 +37,7 @@ describe("linkifySymbols", () => {
     expect(out).toContain("skips fn and buildGraphHelper.");
   });
 
-  it("computes flow tree parent indices and hasChildren flags", () => {
-    const meta = computeFlowTreeMeta([{ depth: 0 }, { depth: 1 }, { depth: 2 }, { depth: 1 }]);
-    expect(meta).toEqual([
-      { hasChildren: true, parentIndex: null },
-      { hasChildren: true, parentIndex: 0 },
-      { hasChildren: false, parentIndex: 1 },
-      { hasChildren: false, parentIndex: 0 },
-    ]);
-  });
-
-  it("builds context-aware follow-up chips and formats unit markdown", () => {
-    const sqlUnit = makeUnit("sql#q", "get_orders", "db/orders.sql");
-    const sqlChips = buildSmartFollowUpChips(sqlUnit, undefined, "MEDIUM");
-    expect(sqlChips[0]!.label).toBe("Tables & joins");
-
+  it("formats unit markdown", () => {
     const tsUnit = { ...makeUnit("a#save", "saveOrder", "src/orders.ts"), params: ["order"], returnType: "Promise<void>" };
     const md = formatUnitMarkdown(tsUnit, undefined, [makeUnit("a#api", "postOrder")], []);
     expect(md).toContain("`saveOrder(order): Promise<void>`");

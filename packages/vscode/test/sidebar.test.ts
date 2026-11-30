@@ -6,6 +6,7 @@ import {
   groupByEffect,
   groupUnitsByFile,
   searchUnits,
+  attentionGroups,
 } from "../src/sidebarCore.js";
 import { buildGraph, type Unit } from "../../engine/src/index.js";
 
@@ -138,5 +139,20 @@ describe("sidebarCore", () => {
     expect(buckets.map((b) => b.effect)).toEqual(["database", "network", "payment"]);
     expect(buckets[0]!.units.map((u) => u.unit.id)).toEqual(["u1"]);
     expect(buckets[1]!.units.map((u) => u.unit.id)).toEqual(["u2"]);
+  });
+});
+
+describe("attentionGroups", () => {
+  const mk = (name: string): Unit => ({
+    id: `a.ts#${name}`, name, qualifiedName: name, kind: "function", path: "a.ts",
+    startLine: 0, endLine: 1, bodyHash: "h", exported: false, calls: [], body: "",
+  });
+  it("splits stale cards from high-risk unexplained code and ignores the rest", () => {
+    const [a, b, c, d] = [mk("a"), mk("b"), mk("c"), mk("d")] as [Unit, Unit, Unit, Unit];
+    const status = (u: Unit) => ({ status: u === a ? ("stale" as const) : u === d ? ("explained" as const) : ("unexplained" as const) });
+    const level = (u: Unit) => (u === b ? ("HIGH" as const) : ("LOW" as const));
+    const g = attentionGroups([a, b, c, d], status, level);
+    expect(g.stale).toEqual([a]);
+    expect(g.risky).toEqual([b]);
   });
 });
