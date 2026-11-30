@@ -1,5 +1,7 @@
 import * as vscode from "vscode";
-import { AI_TARGET_LABELS, resolveAiTarget, type AiTarget, type ResolvedAiTarget } from "./aiRouterCore.js";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { AI_TARGET_LABELS, needsSpill, pointerPrompt, resolveAiTarget, type AiTarget, type ResolvedAiTarget } from "./aiRouterCore.js";
 
 export type { AiTarget, ResolvedAiTarget };
 export { AI_TARGET_LABELS, resolveAiTarget };
@@ -19,9 +21,33 @@ export async function resolveCurrentAiTarget(): Promise<ResolvedAiTarget> {
   return resolveAiTarget(getConfiguredAiTarget(), cmds, terminals);
 }
 
-export async function dispatchPromptToAi(prompt: string, outPath?: string): Promise<ResolvedAiTarget> {
-  await vscode.env.clipboard.writeText(prompt);
+const PROMPT_DIR = path.posix.join(".tracedeck", "prompts");
+const PROMPTS_KEPT = 20;
+
+/** Save a long prompt under .tracedeck/prompts/ and return its workspace-relative path. */
+function savePromptFile(prompt: string): string | undefined {
+  const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  if (!root) return undefined;
+  const dir = path.join(root, PROMPT_DIR);
+  fs.mkdirSync(dir, { recursive: true });
+  const name = `prompt-${new Date().toISOString().replace(/[:.]/g, "-")}.md`;
+  fs.writeFileSync(path.join(dir, name), prompt);
+  // Names sort by time, so the oldest are first.
+  for (const old of fs.readdirSync(dir).sort().slice(0, -PROMPTS_KEPT)) fs.rmSync(path.join(dir, old), { force: true });
+  return path.posix.join(PROMPT_DIR, name);
+}
+
+export async function dispatchPromptToAi(fullPrompt: string, outPath?: string): Promise<ResolvedAiTarget> {
   const resolved = await resolveCurrentAiTarget();
+  let prompt = fullPrompt;
+  if (resolved.via !== "clipboard" && needsSpill(fullPrompt)) {
+    const rel = savePromptFile(fullPrompt);
+    if (rel) {
+      prompt = pointerPrompt(rel);
+      void vscode.window.setStatusBarMessage(`TraceDeck: prompt too long to paste, saved to ${rel}`, 4000);
+    }
+  }
+  await vscode.env.clipboard.writeText(prompt);
 
   if (resolved.via === "command" && resolved.command) {
     try {

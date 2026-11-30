@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveAiTarget } from "../src/aiRouterCore.js";
+import { MAX_INLINE_PROMPT_CHARS, needsSpill, pointerPrompt, resolveAiTarget } from "../src/aiRouterCore.js";
 
 describe("resolveAiTarget", () => {
   it("auto-detects claude, codex, antigravity, cursor, vscode-chat, terminal, and clipboard", () => {
@@ -36,5 +36,13 @@ describe("resolveAiTarget", () => {
     expect(
       resolveAiTarget("clipboard", new Set(["workbench.action.chat.open"]), ["claude"]),
     ).toMatchObject({ target: "clipboard", via: "clipboard" });
+  });
+});
+
+describe("large prompts", () => {
+  it("only spills past the inline limit and points at the saved file", () => {
+    expect(needsSpill("x".repeat(MAX_INLINE_PROMPT_CHARS))).toBe(false);
+    expect(needsSpill("x".repeat(MAX_INLINE_PROMPT_CHARS + 1))).toBe(true);
+    expect(pointerPrompt(".tracedeck/prompts/p.md")).toContain(".tracedeck/prompts/p.md");
   });
 });
