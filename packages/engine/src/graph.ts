@@ -98,7 +98,7 @@ export function buildGraph(units: Unit[]): Graph {
       const sameFile = byFileAndName.get(`${u.path}\0${name}`)?.filter((t) => t.id !== u.id);
       if (sameFile && sameFile.length > 0) {
         targets = sameFile;
-      } else if (u.imports?.[name]) {
+      } else if (u.imports && Object.hasOwn(u.imports, name)) {
         // 2. Prefer imported module definition
         const targetFile = resolveImport(u.path, u.imports[name]!);
         if (targetFile) {

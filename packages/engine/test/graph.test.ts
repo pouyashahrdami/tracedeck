@@ -11,6 +11,15 @@ async function project(files: Record<string, string>): Promise<Unit[]> {
 }
 
 describe("buildGraph import & scope resolution", () => {
+  it("does not treat Object.prototype names (toString, constructor) as imports", async () => {
+    const units = await project({
+      "src/b.ts": "export function other() { return 1; }",
+      "src/a.ts": `import { other } from "./b.js";
+export function run(x: object) { return other() + x.toString() + x.constructor.name; }`,
+    });
+    expect(() => buildGraph(units)).not.toThrow();
+  });
+
   it("resolves imported calls to the imported file without colliding on same-named exports", async () => {
     const units = await project({
       "src/repoA.ts": "export function save() { return 1; }",

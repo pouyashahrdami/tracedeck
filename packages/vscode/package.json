@@ -2,7 +2,7 @@
   "name": "tracedeck-vscode",
   "displayName": "TraceDeck",
   "description": "Zero-API-key codebase intelligence: Hover, CodeLens, interactive call-graph & flow inspector, and BYO-AI explanations for TypeScript, JavaScript, Python, and SQL without touching source files.",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "publisher": "pouyashahrdami",
   "license": "MIT",
   "homepage": "https://github.com/pouyashahrdami/tracedeck#readme",

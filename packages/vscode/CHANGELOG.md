@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+
+- **Fix `spec.startsWith is not a function`.** Calls named like `Object.prototype` members (`toString`, `constructor`, `valueOf`) in files with imports crashed indexing. Import lookup now only matches real imports.
+
 ## 0.4.1
 
 - **Ask AI no longer types into an idle shell.** When the target is a terminal (a tab named after the AI, or "Active Terminal"), TraceDeck now checks that an AI program is actually running under that shell before typing. Otherwise it copies the prompt and warns. Before, a terminal that had dropped back to a bare zsh prompt received the whole prompt, and a multi-line prompt would have run line by line as commands.
