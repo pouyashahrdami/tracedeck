@@ -5,8 +5,8 @@ import { promisify } from "node:util";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import {
   rankHubs, parseCard, blastRadius, formatBlastMarkdown, buildTourMarkdown,
-  parseDiffRanges, buildReviewMarkdown, buildFolderPrompt, buildTreePrompt, foldersBottomUp,
-  type Unit, type Graph, type CardStore, type FolderStore,
+  parseDiffRanges, buildReviewMarkdown, rankChangedUnits, createReviewStore, parseFileHistory, buildFolderPrompt, buildTreePrompt, foldersBottomUp,
+  type Unit, type Graph, type CardStore, type FolderStore, type FileHistory,
 } from "../../engine/src/index.ts";
 import { SKILL_MD, SETUP_PROMPT, AGENT_POINTER_MARKER, AGENT_POINTER_SNIPPET } from "./skill.ts";
 import { dispatchPromptToAi, pickAiTarget } from "./aiRouter.ts";
@@ -49,6 +49,60 @@ export interface CommandDeps {
 
 export function registerCommands(d: CommandDeps): vscode.Disposable[] {
   const { root, dir, store, folderStore, explorer, inspector, dock, enable, ensureIndex, pickUnit, promptFor, dispatchBatchPrompt, openMarkdown, applyFilter, jumpToUnit, recordTrail, revealUnit, notifyChange, nonClassUnits } = d;
+  const reviewStore = createReviewStore(dir);
+  const HISTORY_DAYS = 90;
+  const WHY_TOP = 8;
+
+  /** Uncommitted changes against HEAD, ranked; undefined (after telling the user) when there is nothing to review. */
+  async function changedUnits() {
+    if (!(await enable())) return undefined;
+    await ensureIndex();
+    let diff: string;
+    try {
+      diff = (await git("git", ["diff", "-U0", "--relative", "--no-color", "--no-ext-diff", "HEAD"], { cwd: root.fsPath, maxBuffer: 32 * 1024 * 1024 })).stdout;
+    } catch (err) {
+      void vscode.window.showErrorMessage(`TraceDeck: git diff failed (${err instanceof Error ? err.message : err}).`);
+      return undefined;
+    }
+    if (!diff.trim()) {
+      void vscode.window.showInformationMessage("TraceDeck: no uncommitted changes against HEAD.");
+      return undefined;
+    }
+    const changes = parseDiffRanges(diff);
+    return { changes, ranked: rankChangedUnits(d.units(), d.graph(), changes) };
+  }
+
+  /** One git call for the whole repo; the review still works without it. */
+  async function recentHistory(): Promise<Map<string, FileHistory> | undefined> {
+    try {
+      const { stdout } = await git("git", ["log", "--no-merges", `--since=${HISTORY_DAYS}.days`, "--relative", "--name-only", "--format=@%an"], { cwd: root.fsPath, maxBuffer: 64 * 1024 * 1024 });
+      return parseFileHistory(stdout);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Subjects of the last commits that touched this function's lines. */
+  async function whyOf(u: Unit): Promise<string[]> {
+    try {
+      const { stdout } = await git("git", ["log", "--no-merges", "-n", "3", "--format=%s", "-s", `-L${u.startLine + 1},${u.endLine + 1}:${u.path}`], { cwd: root.fsPath, maxBuffer: 4 * 1024 * 1024 });
+      return stdout.split("\n").map((l) => l.trim()).filter(Boolean);
+    } catch {
+      return [];
+    }
+  }
+
+  async function reviewChanges(scope?: string) {
+    const changed = await changedUnits();
+    if (!changed) return;
+    const top = changed.ranked.slice(0, WHY_TOP).map((r) => r.u);
+    const [history, whys] = await Promise.all([recentHistory(), Promise.all(top.map(whyOf))]);
+    const why = new Map(top.map((u, i) => [u.id, whys[i]!] as const));
+    await openMarkdown(buildReviewMarkdown(d.units(), d.graph(), changed.changes, {
+      isReviewed: (u) => reviewStore.isReviewed(u), scope, history, historyDays: HISTORY_DAYS, why,
+    }));
+  }
+
   return [
     vscode.commands.registerCommand("tracedeck.enable", enable),
     vscode.commands.registerCommand("tracedeck.showDock", () => vscode.commands.executeCommand("tracedeck.dock.focus")),
@@ -239,17 +293,26 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
       if (r) await openMarkdown(formatBlastMarkdown(r));
     }),
 
-    vscode.commands.registerCommand("tracedeck.reviewChanges", async () => {
-      if (!(await enable())) return;
-      await ensureIndex();
-      let diff: string;
-      try {
-        diff = (await git("git", ["diff", "-U0", "--relative", "--no-color", "--no-ext-diff", "HEAD"], { cwd: root.fsPath, maxBuffer: 32 * 1024 * 1024 })).stdout;
-      } catch (err) {
-        return void vscode.window.showErrorMessage(`TraceDeck: git diff failed (${err instanceof Error ? err.message : err}).`);
-      }
-      if (!diff.trim()) return void vscode.window.showInformationMessage("TraceDeck: no uncommitted changes against HEAD.");
-      await openMarkdown(buildReviewMarkdown(d.units(), d.graph(), parseDiffRanges(diff)));
+    vscode.commands.registerCommand("tracedeck.reviewChanges", () => reviewChanges()),
+
+    vscode.commands.registerCommand("tracedeck.reviewScope", async () => {
+      // Only a real file inside the workspace gives a folder guess; the review document or a scratch buffer must not.
+      const active = vscode.window.activeTextEditor?.document.uri;
+      const rel = active?.scheme === "file" ? path.relative(root.fsPath, active.fsPath) : "";
+      const guess = rel && !rel.startsWith("..") ? path.posix.dirname(rel.split(path.sep).join("/")) : "";
+      const scope = await vscode.window.showInputBox({
+        title: "Review changes: which folder was this work meant to touch?",
+        prompt: "Changed functions outside this folder are flagged.",
+        value: guess === "." ? "" : guess,
+      });
+      if (scope?.trim()) await reviewChanges(scope.trim());
+    }),
+
+    vscode.commands.registerCommand("tracedeck.markReviewed", async () => {
+      const changed = await changedUnits();
+      if (!changed) return;
+      reviewStore.mark(changed.ranked.map((r) => r.u));
+      void vscode.window.showInformationMessage(`TraceDeck: marked ${changed.ranked.length} changed functions as reviewed. A mark clears when that function is edited again.`);
     }),
 
     vscode.commands.registerCommand("tracedeck.tour", async () => {

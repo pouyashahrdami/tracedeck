@@ -52,4 +52,25 @@ describe("buildReviewMarkdown", () => {
     const md = buildReviewMarkdown(units, buildGraph(units), new Map([["a.ts", [[0, 2]] as [number, number][]]]));
     expect(md).not.toContain("untested"); // a.ts#save is really untested; the name-based graph cannot tell
   });
+  it("flags changed functions outside the folder the task was meant to touch", async () => {
+    const inside = await indexFile({ path: "web/ui.ts", lang: "typescript", source: `function draw() {\n  fetch("/ui");\n}\n` });
+    const outside = await indexFile({ path: "api/db.ts", lang: "typescript", source: `function save() {\n  fetch("/db");\n}\n` });
+    const sibling = await indexFile({ path: "web2/x.ts", lang: "typescript", source: `function other() {\n  fetch("/x");\n}\n` });
+    const units = [...inside, ...outside, ...sibling];
+    const changes = new Map([["web/ui.ts", [[0, 2]]], ["api/db.ts", [[0, 2]]], ["web2/x.ts", [[0, 2]]]] as [string, [number, number][]][]);
+    const md = buildReviewMarkdown(units, buildGraph(units), changes, { scope: "web" });
+    const line = (n: string) => md.split("\n").find((l) => l.includes(`\`${n}\``)) ?? "";
+    expect(line("draw")).not.toContain("outside scope");
+    expect(line("save")).toContain("outside scope");
+    expect(line("other")).toContain("outside scope"); // "web2" is not inside "web"
+    expect(md).toContain("2 of 3 changed functions are outside `web/`");
+    expect(buildReviewMarkdown(units, buildGraph(units), changes)).not.toContain("outside scope");
+  });
+  it("shows recent commit subjects as the why under a changed function", async () => {
+    const units = await indexFile({ path: "a.ts", lang: "typescript", source: `function a() {\n  fetch("/a");\n}\nfunction b() {\n  fetch("/b");\n}\n` });
+    const why = new Map([[units[0]!.id, ["fix: retry on 502", "feat: add a()"]]]);
+    const md = buildReviewMarkdown(units, buildGraph(units), new Map([["a.ts", [[0, 5]]]]), { why });
+    expect(md).toContain("   why: fix: retry on 502; feat: add a()");
+    expect(md.match(/why:/g)).toHaveLength(1);
+  });
 });

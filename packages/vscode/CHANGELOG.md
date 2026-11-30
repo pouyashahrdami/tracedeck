@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.3
+
+Review an agent's branch:
+
+- **Review marks.** "Mark all changed functions as reviewed" saves a mark per function. The review list shows `✓ reviewed` and "N of M reviewed"; the mark clears itself when that function is edited again.
+- **Scope check.** "Review uncommitted changes within a folder" asks which folder the work was meant to touch and flags every changed function outside it.
+- **Reasons next to the score.** Each changed function shows how many commits and authors touched its file in the last 90 days (one `git log` call for the whole repo).
+- **Why.** The eight riskiest changed functions list the subjects of the last commits that touched their lines.
+
 ## 0.2.2
 
 - **The call graph is now only in the bottom Panel.** The editor Inspector (opened by clicking a function) no longer has the Unit/File graph or tabs; it shows the risk summary, the Flow trace and the Brief.
