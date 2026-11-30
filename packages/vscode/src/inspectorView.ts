@@ -1,8 +1,8 @@
 import crypto from "node:crypto";
 import type { CardHit, Graph, Unit } from "../../engine/src/index.js";
 import { primaryAction } from "./dockCore.js";
-import { DOCK_CSS, describeRisk, icon, renderFlow, renderUnverified } from "./dockView.js";
-import { esc, linkifySymbols } from "./inspectorCore.js";
+import { DOCK_CSS, describeRisk, icon, renderFlow, renderReach, renderUnverified } from "./dockView.js";
+import { KEEP_STATE_JS, esc, linkifySymbols } from "./inspectorCore.js";
 
 export interface ViewState {
   canBack: boolean;
@@ -20,9 +20,9 @@ function renderRail(u: Unit, graph: Graph, hit: CardHit | undefined): string {
   const card = hit?.card;
   const linkify = (t: string) => linkifySymbols(t, graph.units, u.id);
   if (!card) {
-    return `<div class="rbody"><p class="dim">Not explained yet. Ask your AI to write a card.</p></div>`;
+    return `<div class="rbody"><p class="dim">Not explained yet. Ask your AI to write a card.</p>${renderReach(graph, u)}</div>`;
   }
-  const out: string[] = [];
+  const out: string[] = [`<div class="rbody">${renderReach(graph, u)}</div>`];
   out.push(
     section(
       "Brief",
@@ -77,7 +77,7 @@ export function renderHtml(
   const canvas = renderFlow({ graph, flowDirection: state.flowDirection, getCard: state.getCard }, u);
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
-<style nonce="${nonce}">${DOCK_CSS}${CSS}</style></head><body>
+<style nonce="${nonce}">${DOCK_CSS}${CSS}</style></head><body data-key="${esc(u.id)}${state.flowDirection}">
 <div class="tb">
   <button class="ibtn" data-act="back" title="Back (Alt+Left)" ${state.canBack ? "" : "disabled"}>${icon("back")}</button>
   <button class="ibtn" data-act="forward" title="Forward (Alt+Right)" ${state.canForward ? "" : "disabled"}>${icon("fwd")}</button>
@@ -91,8 +91,8 @@ export function renderHtml(
   <div class="risk risk-${risk.level}">${icon("blast")}<span><b>${esc(risk.lead)}</b> ${esc(risk.rest)}</span></div>
 </div>
 <div class="split">
-  <div class="canvas">${canvas}</div>
-  <aside class="rail"><div class="scroll">${renderRail(u, graph, hit)}</div>
+  <div class="canvas" data-keep>${canvas}</div>
+  <aside class="rail"><div class="scroll" data-keep>${renderRail(u, graph, hit)}</div>
     <form class="ask" id="ask"><div class="box"><input id="q" type="text" placeholder="Ask ${esc(state.aiLabel)} about ${esc(u.name)}" aria-label="Ask about ${esc(u.name)}"><button class="ibtn" type="submit" title="Send">${icon("send")}</button></div>
     <span class="dim small">Answers come back as a saved card. <button type="button" class="link" data-act="paste">Paste answer</button></span></form>
   </aside>
@@ -100,6 +100,7 @@ export function renderHtml(
 <script nonce="${nonce}">
 const vs = acquireVsCodeApi();
 const post = (m) => vs.postMessage(m);
+${KEEP_STATE_JS}
 document.addEventListener("click", (e) => {
   const sym = e.target.closest("[data-unit-id]");
   if (sym) return post({ type: "selectUnit", unitId: sym.dataset.unitId });
@@ -115,7 +116,7 @@ document.addEventListener("click", (e) => {
 document.getElementById("ask").addEventListener("submit", (e) => {
   e.preventDefault();
   const i = document.getElementById("q");
-  if (i.value.trim()) { post({ type: "followUp", question: i.value.trim() }); i.value = ""; }
+  if (i.value.trim()) { post({ type: "followUp", question: i.value.trim() }); i.value = ""; i.dispatchEvent(new Event("input")); }
 });
 document.addEventListener("keydown", (e) => {
   const typing = e.target instanceof HTMLInputElement;

@@ -7,12 +7,16 @@ export interface BlastNode {
   unit: Unit;
   /** Call hops from the changed unit (1 = direct caller) */
   depth: number;
+  /** True when some hop on the way here goes through a function name that several functions share, so the link is a guess. */
+  fuzzy: boolean;
 }
 
 export interface BlastRadius {
   center: Unit;
   /** Transitive callers, nearest first */
   affected: BlastNode[];
+  /** Callers reached only through unique names (the call graph links by name, so shared names inflate `affected`). */
+  sure: number;
   /** Affected units that look like entry points (routes, mains, roots) */
   entryPoints: BlastNode[];
   files: string[];
@@ -25,8 +29,13 @@ export function blastRadius(unitId: string, graph: Graph): BlastRadius | undefin
   const center = graph.units.find((u) => u.id === unitId);
   if (!center) return undefined;
 
+  const nameCount = new Map<string, number>();
+  for (const u of graph.units) if (u.kind !== "class") nameCount.set(u.name, (nameCount.get(u.name) ?? 0) + 1);
+  const shared = (u: Unit) => (nameCount.get(u.name) ?? 0) > 1;
+
   const seen = new Set([center.id]); // also stops cycles
   const affected: BlastNode[] = [];
+  const fuzzyOf = new Map<string, boolean>([[center.id, false]]);
   let frontier = [center];
   for (let depth = 1; frontier.length > 0; depth++) {
     const next: Unit[] = [];
@@ -34,7 +43,9 @@ export function blastRadius(unitId: string, graph: Graph): BlastRadius | undefin
       for (const caller of graph.callersOf(u.id)) {
         if (seen.has(caller.id)) continue;
         seen.add(caller.id);
-        affected.push({ unit: caller, depth });
+        const fuzzy = (fuzzyOf.get(u.id) ?? false) || shared(u);
+        fuzzyOf.set(caller.id, fuzzy);
+        affected.push({ unit: caller, depth, fuzzy });
         next.push(caller);
       }
     }
@@ -49,6 +60,7 @@ export function blastRadius(unitId: string, graph: Graph): BlastRadius | undefin
   return {
     center,
     affected,
+    sure: affected.filter((n) => !n.fuzzy).length,
     entryPoints: affected.filter((n) => entryIds.has(n.unit.id)),
     files: [...new Set([center, ...affected.map((n) => n.unit)].map((u) => u.path))].sort(),
     sensitive,

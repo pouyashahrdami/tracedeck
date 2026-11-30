@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import type { CardHit, Graph, Unit } from "../../engine/src/index.js";
 import { renderGraphPanel } from "./graphView.js";
+import { sameHtml } from "./inspectorCore.js";
 
 export interface GraphPanelDeps {
   getGraph(): Graph;
@@ -62,7 +63,7 @@ export class GraphPanelProvider implements vscode.WebviewViewProvider, vscode.Di
       getCard: (u) => this.deps.getCard(u),
       expanded: this.expanded,
     });
-    if (html === this.lastHtml) return;
+    if (sameHtml(html, this.lastHtml)) return;
     this.lastHtml = html;
     view.webview.html = html;
   }

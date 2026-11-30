@@ -11,11 +11,20 @@ export interface Graph {
   calleesOf(id: string): Unit[];
 }
 
+// Spreading into a new array per edge is O(n^2) for hot names like `get`.
+function push(m: Map<string, Unit[]>, key: string, v: Unit) {
+  const list = m.get(key);
+  if (list) list.push(v);
+  else m.set(key, [v]);
+}
+
 export function buildGraph(units: Unit[]): Graph {
   const byName = new Map<string, Unit[]>();
   for (const u of units) {
     if (u.kind === "class") continue;
-    byName.set(u.name, [...(byName.get(u.name) ?? []), u]);
+    const list = byName.get(u.name);
+    if (list) list.push(u);
+    else byName.set(u.name, [u]);
   }
   const callees = new Map<string, Unit[]>();
   const callers = new Map<string, Unit[]>();
@@ -24,8 +33,8 @@ export function buildGraph(units: Unit[]): Graph {
     for (const name of u.calls) {
       for (const target of byName.get(name) ?? []) {
         if (target.id === u.id) continue;
-        callees.set(u.id, [...(callees.get(u.id) ?? []), target]);
-        callers.set(target.id, [...(callers.get(target.id) ?? []), u]);
+        push(callees, u.id, target);
+        push(callers, target.id, u);
       }
     }
   }

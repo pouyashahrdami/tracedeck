@@ -76,7 +76,8 @@ export interface ReviewExtras {
 /** "Review this first": changed functions ranked by criticality, with how far each change reaches. */
 export function buildReviewMarkdown(units: Unit[], graph: Graph, changes: LineRanges, extras: ReviewExtras = {}): string {
   const ranked = rankChangedUnits(units, graph, changes);
-  const unindexed = [...changes.keys()].filter((p) => !units.some((u) => u.path === p));
+  const indexedPaths = new Set(units.map((u) => u.path));
+  const unindexed = [...changes.keys()].filter((p) => !indexedPaths.has(p));
 
   const tested = reachedByTests(graph);
   const scope = extras.scope?.replace(/^\.?\/+|\/+$/g, "");
@@ -95,7 +96,8 @@ export function buildReviewMarkdown(units: Unit[], graph: Graph, changes: LineRa
     ranked.forEach((r, i) => {
       const blast = i < MAX_BLAST ? blastRadius(r.u.id, graph) : undefined;
       const reach = blast
-        ? ` · reaches ${blast.affected.length} units${blast.entryPoints.length ? `, ${blast.entryPoints.length} entry points` : ""}`
+        ? ` · reaches ${blast.affected.length} units${blast.entryPoints.length ? `, ${blast.entryPoints.length} entry points` : ""}` +
+          (blast.sure < blast.affected.length ? ` (${blast.sure} certain)` : "")
         : "";
       const untested = !TEST_PATH.test(r.u.path) && !tested.has(r.u.id) ? " · untested" : "";
       const reviewed = extras.isReviewed?.(r.u) ? " · ✓ reviewed" : "";

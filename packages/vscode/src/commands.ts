@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import {
-  rankHubs, parseCard, blastRadius, formatBlastMarkdown, buildTourMarkdown,
+  rankHubs, parseCard, blastRadius, buildTourMarkdown,
   parseDiffRanges, buildReviewMarkdown, rankChangedUnits, createReviewStore, parseFileHistory, buildFolderPrompt, buildTreePrompt, foldersBottomUp,
   type Unit, type Graph, type CardStore, type FolderStore, type FileHistory,
 } from "../../engine/src/index.ts";
@@ -290,7 +290,10 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
       const unit = await pickUnit(arg);
       if (!unit) return void vscode.window.showWarningMessage("TraceDeck: put the cursor inside a function.");
       const r = blastRadius(unit.id, d.graph());
-      if (r) await openMarkdown(formatBlastMarkdown(r));
+      if (!r) return;
+      if (r.affected.length === 0) return void vscode.window.showInformationMessage(`TraceDeck: nothing in the index calls ${unit.name}, so changing it reaches no other indexed function.`);
+      dock.navigate(unit.id); // the Brief's "Reaches" section lists entry points and sensitive code as clickable names
+      await vscode.commands.executeCommand("tracedeck.dock.focus");
     }),
 
     vscode.commands.registerCommand("tracedeck.reviewChanges", () => reviewChanges()),

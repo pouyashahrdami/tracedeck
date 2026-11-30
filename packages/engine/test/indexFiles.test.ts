@@ -25,6 +25,14 @@ describe("indexFiles", () => {
     expect(units.map((u) => u.id).sort()).toEqual(["a.ts#a", "b.ts#b2"]);
   });
 
+  it("yields to the event loop while parsing many files", async () => {
+    let ticked = false;
+    setImmediate(() => { ticked = true; });
+    const many = Array.from({ length: 40 }, (_, i) => file(`f${i}.ts`, `export function f${i}() {}`));
+    await indexFiles(many, new Map());
+    expect(ticked).toBe(true);
+  });
+
   it("forgets files that are no longer present", async () => {
     const cache: UnitCache = new Map();
     await indexFiles([file("a.ts", "export function a() {}"), file("b.ts", "export function b() {}")], cache);

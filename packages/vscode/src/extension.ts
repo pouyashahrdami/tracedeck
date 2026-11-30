@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import path from "node:path";
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import {
   indexFiles, buildGraph, computeSignals, scoreCriticality, packContext, buildPrompt, buildFollowUpPrompt,
   ingestInbox, unitKey, createCardStore,
@@ -30,7 +31,7 @@ const IGNORE = "**/{node_modules,.git,dist,build,out,.next,coverage,target,vendo
 const GENERATED = /\.(d\.ts|min\.js)$/;
 const SECRET = /(^|\/)(\.env.*|.*\.(pem|key|p12)|.*secret.*|.*credential.*)$/i;
 const CONSENT_KEY = "tracedeck.consent";
-const MAX_FILES = 2000;
+const MAX_FILES = 10000;
 const BATCH_MAX = 12; // functions per batch prompt
 const BATCH_CONTEXT_CHARS = 4000; // per-function context in a batch (single asks use 12000)
 const MAX_FILE_BYTES = 3_000_000; // a 20k-line source file is ~700 KB and parses in well under a second; this only stops giant dumps
@@ -212,23 +213,27 @@ export function activate(ctx: vscode.ExtensionContext) {
     const inputs: IndexFilesInput[] = [];
     const failed: string[] = [];
     const tooBig: string[] = [];
-    for (const f of files) {
-      const lang = EXT_LANG[path.extname(f.fsPath)];
-      if (!lang) continue;
-      const rel = path.relative(root!.fsPath, f.fsPath);
-      try {
-        const st = statSync(f.fsPath);
-        if (st.size > MAX_FILE_BYTES) {
-          log.appendLine(`skipped (over ${MAX_FILE_BYTES / 1000} KB): ${rel}`);
-          tooBig.push(rel);
-          continue;
+    const STAT_CHUNK = 128; // parallel stats instead of one blocking statSync per file
+    for (let i = 0; i < files.length; i += STAT_CHUNK) {
+      await Promise.all(files.slice(i, i + STAT_CHUNK).map(async (f) => {
+        const lang = EXT_LANG[path.extname(f.fsPath)];
+        if (!lang) return;
+        const rel = path.relative(root!.fsPath, f.fsPath);
+        try {
+          const st = await stat(f.fsPath);
+          if (st.size > MAX_FILE_BYTES) {
+            log.appendLine(`skipped (over ${MAX_FILE_BYTES / 1000} KB): ${rel}`);
+            tooBig.push(rel);
+            return;
+          }
+          inputs.push({ path: rel, lang, stamp: `${st.mtimeMs}:${st.size}`, read: () => readFileSync(f.fsPath, "utf8") });
+        } catch (err) {
+          failed.push(rel);
+          log.appendLine(`index failed: ${rel}: ${err instanceof Error ? err.message : err}`);
         }
-        inputs.push({ path: rel, lang, stamp: `${st.mtimeMs}:${st.size}`, read: () => readFileSync(f.fsPath, "utf8") });
-      } catch (err) {
-        failed.push(rel);
-        log.appendLine(`index failed: ${rel}: ${err instanceof Error ? err.message : err}`);
-      }
+      }));
     }
+    inputs.sort((a, b) => (a.path < b.path ? -1 : 1)); // parallel stats finish out of order; keep unit order stable
     const { units: all, failed: parseFailed } = await indexFiles(inputs, unitCache);
     for (const f of parseFailed) log.appendLine(`index failed: ${f.path}: ${f.error}`);
     failed.push(...parseFailed.map((f) => f.path));

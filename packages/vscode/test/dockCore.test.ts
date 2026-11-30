@@ -12,6 +12,11 @@ describe("riskSentence", () => {
       "A change reaches 1 entry point through 1 caller.",
     );
   });
+  it("says how many callers are certain when some come through shared names", () => {
+    const s = riskSentence({ level: "LOW", entryPoints: 2, callers: 14, sure: 5, tags: [] });
+    expect(s.rest).toBe("A change reaches 2 entry points through 14 callers (5 certain, 9 via names shared with other functions).");
+    expect(riskSentence({ level: "LOW", entryPoints: 2, callers: 4, sure: 4, tags: [] }).rest).not.toContain("certain");
+  });
   it("says so when nothing calls it", () => {
     expect(riskSentence({ level: "MEDIUM", entryPoints: 0, callers: 0, tags: [] }).rest).toBe("Nothing in the index calls this.");
   });

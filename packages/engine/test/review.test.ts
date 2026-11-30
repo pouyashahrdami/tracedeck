@@ -73,4 +73,15 @@ describe("buildReviewMarkdown", () => {
     expect(md).toContain("   why: fix: retry on 502; feat: add a()");
     expect(md.match(/why:/g)).toHaveLength(1);
   });
+  it("says what sits upstream of a change and how many callers are certain", async () => {
+    const a = await indexFile({ path: "a.ts", lang: "typescript", source: `export function route() {\n  charge();\n}\nfunction charge() {\n  stripe.charge();\n}\nfunction util() {\n  return 1;\n}\n` });
+    const b = await indexFile({ path: "b.ts", lang: "typescript", source: `function util() {\n  return 2;\n}\nfunction user() {\n  util();\n}\n` });
+    const units = [...a, ...b];
+    const md = buildReviewMarkdown(units, buildGraph(units), new Map([["a.ts", [[4, 4], [7, 7]] as [number, number][]]]));
+    const charge = md.split("\n").find((l) => l.includes("`charge`"))!;
+    const util = md.split("\n").find((l) => l.includes("`util`"))!;
+    expect(charge).toContain("1 entry points");
+    expect(charge).not.toContain("certain"); // every link is by a unique name
+    expect(util).toContain("0 certain"); // `util` is defined twice, so who calls this one is a guess
+  });
 });

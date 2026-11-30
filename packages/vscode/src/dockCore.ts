@@ -6,6 +6,8 @@ export interface RiskInput {
   entryPoints: number;
   /** Transitive callers (blast radius size). */
   callers: number;
+  /** Callers reached only through unique names; the rest go through names several functions share. */
+  sure?: number;
   /** Sensitive tags the unit itself carries (database, filesystem, ...). */
   tags: readonly string[];
 }
@@ -26,7 +28,9 @@ export function riskSentence(r: RiskInput): { lead: string; rest: string } {
   const reach =
     r.callers === 0
       ? "Nothing in the index calls this."
-      : `A change reaches ${plural(r.entryPoints, "entry point", "entry points")} through ${plural(r.callers, "caller", "callers")}.`;
+      : `A change reaches ${plural(r.entryPoints, "entry point", "entry points")} through ${plural(r.callers, "caller", "callers")}${
+          r.sure !== undefined && r.sure < r.callers ? ` (${r.sure} certain, ${r.callers - r.sure} via names shared with other functions)` : ""
+        }.`;
   const touches = r.tags.map((t) => TAG_TEXT[t] ?? t);
   const tail = touches.length ? ` Touches ${touches.join(", ")}.` : "";
   return { lead: LEAD[r.level], rest: `${reach}${tail}` };

@@ -13,7 +13,7 @@ import {
   type Unit,
 } from "../../engine/src/index.js";
 import { primaryAction, riskSentence } from "./dockCore.js";
-import { esc } from "./inspectorCore.js";
+import { KEEP_STATE_JS, esc } from "./inspectorCore.js";
 
 export type DockTab = "brief" | "flow";
 
@@ -70,9 +70,28 @@ export function describeRisk(graph: Graph, u: Unit): { level: Level; lead: strin
     level,
     entryPoints: blast?.entryPoints.length ?? 0,
     callers: blast?.affected.length ?? 0,
+    sure: blast?.sure,
     tags: computeSignals(u, graph).sensitive,
   });
   return { level, ...text };
+}
+
+const REACH_CAP = 5;
+
+/** What a change can reach: entry points and sensitive code upstream, as clickable names. Empty when nothing calls the unit. */
+export function renderReach(graph: Graph, u: Unit): string {
+  const r = blastRadius(u.id, graph);
+  if (!r || r.affected.length === 0) return "";
+  const link = (x: Unit) => `<button class="link" data-act="select" data-id="${esc(x.id)}" data-unit-id="${esc(x.id)}" title="${esc(x.path)}:${x.startLine + 1}">${esc(x.name)}</button>`;
+  const list = (us: Unit[]) => us.slice(0, REACH_CAP).map(link).join(", ") + (us.length > REACH_CAP ? ` +${us.length - REACH_CAP} more` : "");
+  const entries = r.entryPoints.length ? `<div class="small"><b>Entry points:</b> ${list(r.entryPoints.map((n) => n.unit))}</div>` : "";
+  const sens = Object.entries(r.sensitive)
+    .map(([tag, us]) => [tag, us.filter((x) => x.id !== u.id)] as const)
+    .filter(([, us]) => us.length > 0)
+    .map(([tag, us]) => `<div class="small"><b>${esc(tag)}:</b> ${list(us)}</div>`)
+    .join("");
+  if (!entries && !sens) return "";
+  return `<details class="more" open><summary>Reaches</summary>${entries}${sens}</details>`;
 }
 
 function renderBrief(s: DockState, u: Unit): string {
@@ -96,11 +115,12 @@ function renderBrief(s: DockState, u: Unit): string {
     ${card?.effects?.length ? `<div class="dim small">Effects: ${card.effects.map(esc).join(", ")}</div>` : ""}
     ${(card?.gotchas ?? []).slice(0, 2).map((g) => `<div class="callout">${icon("stale")}<span>${esc(g)}</span></div>`).join("")}
     ${renderUnverified(card, u, graph)}
+    ${renderReach(graph, u)}
     ${hit?.status === "stale" ? `<div class="dim small">Code changed since this was explained.</div>` : ""}
     <div class="acts">
       ${action ? `<button class="btn" data-act="ask">${icon("spark")} ${action.label}</button>` : ""}
       <button class="ibtn" data-act="showGraph" title="Show call graph in the Panel">${icon("graph")}</button>
-      <button class="ibtn" data-act="blast" title="Blast radius report">${icon("blast")}</button>
+      <button class="ibtn" data-act="blast" title="Show what a change reaches">${icon("blast")}</button>
       <button class="ibtn" data-act="copyMd" title="Copy as Markdown">${icon("copy")}</button>
       <button class="ibtn" data-act="openEditor" title="Open in editor">${icon("editor")}</button>
     </div>
@@ -138,21 +158,22 @@ export function renderDock(s: DockState): string {
     : s.tab === "flow" ? renderFlow(s, u) : renderBrief(s, u);
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
-<style nonce="${nonce}">${DOCK_CSS}</style></head><body>
+<style nonce="${nonce}">${DOCK_CSS}</style></head><body data-key="${esc(u?.id ?? "")}|${s.tab}${s.flowDirection}">
 <div class="top"><div class="tabs" role="tablist">${tabs}</div>
   <span class="nav"><button class="ibtn" data-act="back" title="Back" ${s.canBack ? "" : "disabled"}>${icon("back")}</button><button class="ibtn" data-act="forward" title="Forward" ${s.canForward ? "" : "disabled"}>${icon("fwd")}</button></span></div>
-<div class="scroll">${body}</div>
+<div class="scroll" data-keep>${body}</div>
 ${u ? `<form class="ask" id="ask"><div class="box"><input id="q" type="text" placeholder="Ask ${esc(s.aiLabel)} about ${esc(u.name)}" aria-label="Ask about ${esc(u.name)}"><button class="ibtn" type="submit" title="Send">${icon("send")}</button></div>
 <span class="dim small">Answers come back as a saved card. <button type="button" class="link" data-act="paste">Paste answer</button></span></form>` : ""}
 <script nonce="${nonce}">
 const vs = acquireVsCodeApi();
+${KEEP_STATE_JS}
 document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-act]"); if (!el || el.disabled) return;
   vs.postMessage({ type: el.dataset.act, id: el.dataset.id, tab: el.dataset.tab, dir: el.dataset.dir });
 });
 document.getElementById("ask")?.addEventListener("submit", (e) => {
   e.preventDefault(); const i = document.getElementById("q");
-  if (i.value.trim()) { vs.postMessage({ type: "followUp", question: i.value.trim() }); i.value = ""; }
+  if (i.value.trim()) { vs.postMessage({ type: "followUp", question: i.value.trim() }); i.value = ""; i.dispatchEvent(new Event("input")); }
 });
 document.addEventListener("keydown", (e) => {
   const typing = e.target instanceof HTMLInputElement;
@@ -173,16 +194,17 @@ button:disabled{opacity:.4;cursor:default}
 :focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}
 .i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round}
 .top{display:flex;justify-content:space-between;align-items:center;padding-right:8px;border-bottom:1px solid var(--edge);flex:none}
+.top{flex-wrap:wrap}
 .tabs{display:flex;gap:14px;padding:0 12px}
 .tabs button{padding:6px 0;font-size:calc(var(--vscode-font-size)*.85);text-transform:uppercase;letter-spacing:.04em;color:var(--dim);border-bottom:1px solid transparent;margin-bottom:-1px}
 .tabs button[aria-selected="true"]{color:var(--vscode-foreground);border-color:var(--vscode-foreground)}
 .nav{display:flex}
 .ibtn{width:24px;height:24px;display:grid;place-items:center;border-radius:4px;color:var(--dim)}
 .ibtn:hover:not(:disabled){background:var(--vscode-toolbar-hoverBackground);color:var(--vscode-foreground)}
-.scroll{flex:1;overflow:auto;min-height:0}
-.pane{padding:10px 12px 14px;display:grid;gap:9px}
+.scroll{flex:1;overflow:auto;min-height:0;min-width:0}
+.pane{padding:10px 12px 14px;display:grid;grid-template-columns:minmax(0,1fr);gap:9px;overflow-wrap:anywhere}
 .pane p{margin:0}
-.name{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.name{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px}
 .title{font-weight:600;font-size:calc(var(--vscode-font-size)*1.08);overflow-wrap:anywhere}
 .mono{font-family:var(--vscode-editor-font-family)}
 .dim{color:var(--dim)}.small{font-size:calc(var(--vscode-font-size)*.92)}
@@ -192,7 +214,7 @@ button:disabled{opacity:.4;cursor:default}
 .risk-MEDIUM .i,.risk-MEDIUM b{color:var(--vscode-editorWarning-foreground)}
 .callout{display:flex;gap:7px;align-items:flex-start;border-left:2px solid var(--vscode-editorWarning-foreground);padding-left:8px}
 .callout .i{color:var(--vscode-editorWarning-foreground);margin-top:3px}
-.acts{display:flex;gap:4px;align-items:center}
+.acts{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 .btn{background:var(--vscode-button-background);color:var(--vscode-button-foreground);height:26px;padding:0 12px;border-radius:2px;display:inline-flex;align-items:center;gap:6px;margin-right:4px}
 .btn:hover{background:var(--vscode-button-hoverBackground)}
 .more summary{cursor:pointer;color:var(--dim)}.more h4{margin:8px 0 2px;font-size:inherit;color:var(--dim);font-weight:600}.more p{margin:0}
@@ -202,8 +224,8 @@ button:disabled{opacity:.4;cursor:default}
 .row,.step{display:flex;gap:6px;align-items:center;width:100%;height:22px;padding:0 12px 0 14px;white-space:nowrap;position:relative}
 .row:hover,.step:hover{background:var(--vscode-list-hoverBackground)}
 .step.sel{background:var(--vscode-list-inactiveSelectionBackground)}
-.row .lbl,.step .lbl{overflow:hidden;text-overflow:ellipsis;flex:none;max-width:62%}
-.row .desc,.step .desc{color:var(--dim);overflow:hidden;text-overflow:ellipsis;font-size:calc(var(--vscode-font-size)*.92)}
+.row .lbl,.step .lbl{overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;min-width:0;max-width:62%}
+.row .desc,.step .desc{color:var(--dim);overflow:hidden;white-space:nowrap;min-width:0;text-overflow:ellipsis;font-size:calc(var(--vscode-font-size)*.92)}
 .seg{display:flex;gap:14px;padding:6px 12px}
 .seg button{color:var(--dim);border-bottom:1px solid transparent}.seg button[aria-pressed="true"]{color:var(--vscode-foreground);border-color:var(--vscode-foreground)}
 .step{padding-left:calc(12px + var(--d,0)*14px)}

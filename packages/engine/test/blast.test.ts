@@ -70,3 +70,26 @@ describe("tour", () => {
     expect(md).toContain("## 4. Where the code lives");
   });
 });
+
+describe("blastRadius certainty", () => {
+  it("marks callers reached only through a name shared by several functions", async () => {
+    const units = [
+      ...(await indexFile({ path: "a.ts", source: "export function main() { get(); }\nfunction get() {}\n", lang: "typescript" })),
+      ...(await indexFile({ path: "b.ts", source: "export function other() { get(); }\nfunction get() {}\n", lang: "typescript" })),
+      ...(await indexFile({ path: "c.ts", source: "export function top() { main(); }\n", lang: "typescript" })),
+    ];
+    const g = buildGraph(units);
+    const r = blastRadius("a.ts#get", g)!;
+    // `get` exists twice, so who calls "this" get is a guess; main -> top inherits the doubt
+    expect(r.affected.every((n) => n.fuzzy)).toBe(true);
+    expect(r.sure).toBe(0);
+    const unique = blastRadius("c.ts#top", g)!;
+    expect(unique.sure).toBe(unique.affected.length);
+  });
+
+  it("counts a caller as sure when the callee name is unique", async () => {
+    const r = blastRadius("a.ts#save", await graphOf(SRC))!;
+    expect(r.sure).toBe(3);
+    expect(r.affected.every((n) => !n.fuzzy)).toBe(true);
+  });
+});

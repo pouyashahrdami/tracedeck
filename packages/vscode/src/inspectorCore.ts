@@ -9,6 +9,34 @@ export function esc(text: string): string {
     .replace(/'/g, "&#39;");
 }
 
+/** Same page apart from the per-render CSP nonce, so a reindex does not reload an unchanged webview. */
+export function sameHtml(a: string, b: string): boolean {
+  const strip = (h: string) => h.replace(/[0-9a-f]{32}/g, "");
+  return strip(a) === strip(b);
+}
+
+/**
+ * Webview script (needs `vs`): remembers scroll of [data-keep] elements (only for the same body[data-key]),
+ * which <details> are open, and a half-typed #q, across the reloads a re-render causes.
+ */
+export const KEEP_STATE_JS = `
+(() => {
+  const key = document.body.dataset.key || "";
+  const st = vs.getState() || {};
+  const keep = [...document.querySelectorAll("[data-keep]")];
+  const open = st.open || {};
+  document.querySelectorAll("details").forEach((d) => { const k = d.querySelector("summary")?.textContent; if (k in open) d.open = open[k]; });
+  if (st.key === key) keep.forEach((el, i) => { el.scrollTop = (st.scroll || [])[i] || 0; });
+  const q = document.getElementById("q"); if (q && st.q) q.value = st.q;
+  const save = () => {
+    const o = {}; document.querySelectorAll("details").forEach((d) => { o[d.querySelector("summary")?.textContent] = d.open; });
+    vs.setState({ key, open: o, scroll: keep.map((el) => el.scrollTop), q: q ? q.value : "" });
+  };
+  keep.forEach((el) => el.addEventListener("scroll", save, { passive: true }));
+  document.addEventListener("toggle", save, true);
+  q?.addEventListener("input", save);
+})();`;
+
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

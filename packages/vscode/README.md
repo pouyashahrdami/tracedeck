@@ -63,7 +63,7 @@ All explanations are stored as structured JSON cards inside `.tracedeck/` in you
 - `TraceDeck: Ask AI to explain this function`
 - `TraceDeck: Ask AI to explain everything in this folder`
 - `TraceDeck: Explain top hubs`
-- `TraceDeck: Show blast radius`
+- `TraceDeck: Show what a change reaches`
 - `TraceDeck: Review uncommitted changes` / `...within a folder` / `Mark all changed functions as reviewed`
 - `TraceDeck: Generate Day 1 tour`
 - `TraceDeck: Set up AI skill in this project`

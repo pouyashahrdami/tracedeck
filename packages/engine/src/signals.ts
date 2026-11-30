@@ -28,9 +28,24 @@ const SENSITIVE: Record<SensitiveTag, RegExp> = {
 
 const BRANCH = /\b(if|for|while|case|catch|elif|except)\b|&&|\|\||\band\b|\bor\b|\?(?![.?])/g;
 
+// Body regexes dominate the cost and depend only on the unit; CodeLens, review and blast radius all re-ask per unit.
+const bodySignals = new WeakMap<Unit, { sensitive: SensitiveTag[]; complexity: number }>();
+
+function fromBody(unit: Unit) {
+  let hit = bodySignals.get(unit);
+  if (!hit) {
+    hit = {
+      sensitive: (Object.keys(SENSITIVE) as SensitiveTag[]).filter((t) => SENSITIVE[t].test(unit.body)),
+      complexity: 1 + (unit.body.match(BRANCH)?.length ?? 0),
+    };
+    bodySignals.set(unit, hit);
+  }
+  return hit;
+}
+
 export function computeSignals(unit: Unit, graph: Graph): Signals {
   const callers = graph.callersOf(unit.id);
-  const sensitive = (Object.keys(SENSITIVE) as SensitiveTag[]).filter((t) => SENSITIVE[t].test(unit.body));
+  const { sensitive, complexity } = fromBody(unit);
   return {
     callerCount: callers.length,
     callerFiles: new Set(callers.map((c) => c.path).filter((p) => p !== unit.path)).size,
@@ -38,6 +53,6 @@ export function computeSignals(unit: Unit, graph: Graph): Signals {
     exported: unit.exported,
     sensitive,
     lineCount: unit.endLine - unit.startLine + 1,
-    complexity: 1 + (unit.body.match(BRANCH)?.length ?? 0),
+    complexity,
   };
 }

@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import { buildSubgraph, traceFlow, type Unit } from "../../engine/src/index.js";
 import { AI_TARGET_LABELS, getConfiguredAiTarget } from "./aiRouter.js";
 import { renderDock, type DockTab } from "./dockView.js";
-import { formatUnitMarkdown } from "./inspectorCore.js";
+import { formatUnitMarkdown, sameHtml } from "./inspectorCore.js";
 import type { InspectorCallbacks } from "./inspector.js";
 
 export interface DockDeps extends InspectorCallbacks {
@@ -145,7 +145,7 @@ export class DockProvider implements vscode.WebviewViewProvider, vscode.Disposab
       getCard: (u) => this.deps.getCard(u),
     });
     // Skip identical renders so a reindex does not wipe a half-typed question.
-    if (html === this.lastHtml) return;
+    if (sameHtml(html, this.lastHtml)) return;
     this.lastHtml = html;
     view.webview.html = html;
   }

@@ -48,4 +48,9 @@ describe("editor Inspector", () => {
     expect(html).toContain("Not backed by the call graph");
     expect(html).toContain("called by leaf");
   });
+  it("lists what a change reaches, as clickable names", () => {
+    const html = renderHtml(units[2]!, graph, undefined, state());
+    expect(html).toContain("Reaches");
+    expect(html).toContain('data-unit-id="src/a.ts#main"');
+  });
 });

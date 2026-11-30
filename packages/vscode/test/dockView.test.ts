@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { buildGraph, type CardHit, type Unit } from "../../engine/src/index.js";
+import { sameHtml } from "../src/inspectorCore.js";
 import { renderDock, type DockState } from "../src/dockView.js";
 
 const unit = (name: string, calls: string[] = []): Unit => ({
   id: `src/a.ts#${name}`, name, qualifiedName: name, kind: "function", path: "src/a.ts",
   startLine: 1, endLine: 5, bodyHash: "h", exported: true, calls, body: `function ${name}() {}`,
 });
+
+const sensitiveUnit = (name: string, body: string, calls: string[] = []): Unit => ({ ...unit(name, calls), body });
 
 function state(over: Partial<DockState> = {}): DockState {
   const units = [unit("main", ["work"]), unit("work", ["leaf"]), unit("leaf")];
@@ -40,5 +43,35 @@ describe("renderDock", () => {
     expect(html).toContain("Not backed by the call graph");
     expect(html).toContain("calls main");
     expect(html).not.toContain("calls leaf");
+  });
+  it("re-renders of the same state are identical apart from the nonce, so the view is not reloaded", () => {
+    const a = renderDock(state());
+    const b = renderDock(state());
+    expect(a).not.toBe(b);
+    expect(sameHtml(a, b)).toBe(true);
+    expect(sameHtml(a, renderDock(state({ tab: "flow" })))).toBe(false);
+  });
+  it("keeps scroll and open sections across reloads and has no fixed widths", () => {
+    const html = renderDock(state());
+    expect(html).toContain("data-keep");
+    expect(html).toContain("vs.setState");
+    expect(html).not.toMatch(/[^-]width:\d{3,}px|vw|vh/);
+  });
+
+  it("lists the entry points and sensitive code a change reaches, as clickable names", () => {
+    const units = [
+      unit("handler", ["save"]), // entry point: nothing calls it
+      sensitiveUnit("save", "function save() { fetch('/x') }", ["write"]),
+      sensitiveUnit("write", "function write() { db.query('x') }"),
+    ];
+    const html = renderDock(state({ graph: buildGraph(units), unit: units[2] }));
+    expect(html).toContain("Reaches");
+    expect(html).toContain('data-id="src/a.ts#handler"'); // entry point, clickable
+    expect(html).toContain("network");
+    expect(html).toContain('data-id="src/a.ts#save"'); // sensitive caller, clickable
+  });
+  it("shows no Reaches section for a function nobody calls", () => {
+    const u = [unit("lonely")];
+    expect(renderDock(state({ graph: buildGraph(u), unit: u[0] }))).not.toContain("Reaches");
   });
 });

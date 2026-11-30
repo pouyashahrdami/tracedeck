@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import { computeSignals, scoreCriticality, type CardHit, type Graph, type Unit } from "../../engine/src/index.js";
-import { esc } from "./inspectorCore.js";
+import { KEEP_STATE_JS, esc } from "./inspectorCore.js";
 
 export interface GraphState {
   graph: Graph;
@@ -109,9 +109,10 @@ export function renderGraphPanel(state: GraphState): string {
     : `<div class="empty">Put the cursor inside a function to see its call graph.</div>`;
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
-<style nonce="${nonce}">${CSS}</style></head><body>${body}
+<style nonce="${nonce}">${CSS}</style></head><body data-keep data-key="${esc(state.unit?.id ?? "")}">${body}
 <script nonce="${nonce}">
 const vs = acquireVsCodeApi();
+${KEEP_STATE_JS}
 const act = (el) => vs.postMessage({ type: el.dataset.act, id: el.dataset.id, side: el.dataset.side });
 document.addEventListener("click", (e) => { const el = e.target.closest("[data-act]"); if (el) act(el); });
 document.addEventListener("keydown", (e) => {

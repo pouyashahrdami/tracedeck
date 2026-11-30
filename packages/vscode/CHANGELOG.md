@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.3
+
+- **Blast radius lives in the Inspector.** The Brief (dock and editor Inspector) has a "Reaches" section listing the entry points and the database, network, payment, auth or exec code a change can reach, as clickable names. The "Show what a change reaches" command now opens it instead of a Markdown file.
+- **Honest counts.** The call graph links by name, so a name like `get` inflates reach. The risk sentence and review list now say how many callers are certain and how many go through names shared with other functions.
+
+## 0.3.2
+
+- **Big codebases.** Building the call graph was quadratic for common names (16k functions: 28 s to 51 ms). Per-function risk signals are cached (reviewing 300 changed files: 2.4 s to 87 ms). Indexing yields to VS Code every 16 files so a cold index no longer freezes the window. File discovery is async and the file limit is 10,000 (was 2,000).
+- **Panels keep their state.** The Inspector dock and Call Graph panel no longer reload on every refresh, so scroll position, open sections and a half-typed question survive. Layout fits any width you drag the panel to; VS Code itself remembers the size.
+
 ## 0.3.1
 
 - **Large files are indexed.** Files up to 3 MB are now parsed (the old limit was 500 KB, which silently skipped files of about 15k lines or more). Anything still skipped is now reported in a warning, not only in the log.
