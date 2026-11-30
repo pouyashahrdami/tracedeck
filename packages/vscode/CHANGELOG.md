@@ -1,9 +1,21 @@
 # Changelog
 
+## 0.2.2
+
+- **The call graph is now only in the bottom Panel.** The editor Inspector (opened by clicking a function) no longer has the Unit/File graph or tabs; it shows the risk summary, the Flow trace and the Brief.
+- **Cards are checked against the code.** If a card says a function "calls X" or is "called by X" and the call graph does not agree, the Brief shows "Not backed by the call graph" with the names, so a confident-sounding AI mistake is visible.
+- **Review changes tags untested code.** In the "Review these first" list, a changed function that no test calls (directly or through other functions) is tagged `untested`.
+
+## 0.2.1
+
+- **Explain a whole folder in one go**: the sparkle button on a folder now covers every function inside it, including subfolders, then writes a folder card for each subfolder bottom-up. One prompt (saved to `.tracedeck/prompts/` when long); paste it into your AI and press Enter. Covers the 200 most-called functions per run; run again for the rest. "Summarize this folder" moved to the right-click menu.
+- **Branch switches refresh the index**: TraceDeck watches `.git/HEAD` and the git index, so a checkout, pull or rebase re-indexes without needing a save. Unchanged files are no longer re-parsed, which makes every re-index much faster on big repos. (Git worktrees are not watched.)
+- The Inspector dock has no Graph tab; the call graph lives in the bottom Panel.
+
 ## 0.2.0
 
 - **Large prompts** no longer hit paste limits: past 6,000 characters the full prompt is saved under `.tracedeck/prompts/` and your AI gets a one-line instruction to read it.
-- **Inspector dock** in the Secondary Side Bar: follows your cursor with a Brief (risk sentence, summary, gotchas, one action), a Graph of callers and callees, and a Flow trace, plus an Ask box. The editor-area Inspector is still available ("Open in editor"). Requires VS Code 1.106 or newer.
+- **Inspector dock** in the Secondary Side Bar: follows your cursor with a Brief (risk sentence, summary, gotchas, one action) and a Flow trace, plus an Ask box. The editor-area Inspector is still available ("Open in editor"). Requires VS Code 1.106 or newer.
 - **Editor Inspector redesigned** to match: a slim toolbar (Back, Forward, Unit/File/Flow), a one-sentence risk summary, the graph with each function drawn once and the riskiest neighbours first, and a right rail with Brief, Inputs, Outputs and effects, and an Ask box. Removed: 2-hop view, zoom buttons and the follow-up chips.
 - **Call Graph panel** in the bottom Panel: a wide left-to-right graph of callers and callees for the dock's current function, riskiest neighbours first, each function drawn once, with "+N more" to expand. Click a node to open it.
 - **One tree** replaces the sidebar HUD and Explorer. A lens switcher shows Files, Hotspots, Effects, Needs attention, or Recent; coverage is shown under the title; clicking a function reveals it and updates the dock.

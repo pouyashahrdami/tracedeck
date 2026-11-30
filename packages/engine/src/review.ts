@@ -9,6 +9,23 @@ export type LineRanges = Map<string, [number, number][]>;
 
 const MAX_BLAST = 40; // blast radius is O(units) per changed unit; rank the rest by score alone
 
+const TEST_PATH = /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.[a-z]+$/i;
+
+/** Ids of every function reachable from a test-file function through calls. */
+function reachedByTests(graph: Graph): Set<string> {
+  const seen = new Set<string>();
+  const queue = graph.units.filter((u) => TEST_PATH.test(u.path));
+  while (queue.length) {
+    for (const callee of graph.calleesOf(queue.pop()!.id)) {
+      if (!seen.has(callee.id)) {
+        seen.add(callee.id);
+        queue.push(callee);
+      }
+    }
+  }
+  return seen;
+}
+
 /** Parses `git diff -U0` output into changed ranges on the new side of each file. */
 export function parseDiffRanges(diff: string): LineRanges {
   const out: LineRanges = new Map();
@@ -40,6 +57,7 @@ export function buildReviewMarkdown(units: Unit[], graph: Graph, changes: LineRa
     .map((u) => ({ u, c: scoreCriticality(computeSignals(u, graph)), sens: computeSignals(u, graph).sensitive }))
     .sort((a, b) => b.c.score - a.c.score || a.u.path.localeCompare(b.u.path));
 
+  const tested = reachedByTests(graph);
   const out = ["# Review these first", ""];
   if (ranked.length === 0) {
     out.push("No changed code maps to an indexed function.");
@@ -50,7 +68,8 @@ export function buildReviewMarkdown(units: Unit[], graph: Graph, changes: LineRa
       const reach = blast
         ? ` · reaches ${blast.affected.length} units${blast.entryPoints.length ? `, ${blast.entryPoints.length} entry points` : ""}`
         : "";
-      const tags = r.sens.length ? ` · ${r.sens.join(", ")}` : "";
+      const untested = !TEST_PATH.test(r.u.path) && !tested.has(r.u.id) ? " · untested" : "";
+      const tags = (r.sens.length ? ` · ${r.sens.join(", ")}` : "") + untested;
       out.push(`${i + 1}. \`${r.u.qualifiedName}\` (${r.u.path}:${r.u.startLine + 1}): ${r.c.level} ${r.c.score}${reach}${tags}`);
     });
   }

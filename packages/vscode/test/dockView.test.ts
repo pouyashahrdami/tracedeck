@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildGraph, type Unit } from "../../engine/src/index.js";
+import { buildGraph, type CardHit, type Unit } from "../../engine/src/index.js";
 import { renderDock, type DockState } from "../src/dockView.js";
 
 const unit = (name: string, calls: string[] = []): Unit => ({
@@ -32,5 +32,13 @@ describe("renderDock", () => {
     const evil = unit("<img onerror=x>");
     const html = renderDock(state({ unit: evil, graph: buildGraph([evil]) }));
     expect(html).not.toContain("<img onerror");
+  });
+  it("warns when a card claims a call the index does not back up", () => {
+    const card = { summary: "Does it.", purpose: "", problemSolved: "", sideEffects: [], criticalityReason: "", gotchas: [], confidence: 1,
+      relations: [{ unit: "src/a.ts#main", role: "calls", note: "" }, { unit: "src/a.ts#leaf", role: "calls", note: "" }] };
+    const html = renderDock(state({ hit: { status: "fresh", card } as CardHit }));
+    expect(html).toContain("Not backed by the call graph");
+    expect(html).toContain("calls main");
+    expect(html).not.toContain("calls leaf");
   });
 });

@@ -1,6 +1,5 @@
 import * as vscode from "vscode";
 import {
-  buildFileGraph,
   buildSubgraph,
   traceFlow,
   type CardHit,
@@ -26,12 +25,9 @@ export interface InspectorCallbacks {
 export type WebviewMessage =
   | { type: "selectUnit"; unitId: string }
   | { type: "jumpUnit"; unitId: string }
-  | { type: "selectFile"; path: string }
   | { type: "jump" }
   | { type: "back" }
   | { type: "forward" }
-  | { type: "toggle"; side: "callers" | "callees" }
-  | { type: "setGraphMode"; mode: "unit" | "file" | "flow" }
   | { type: "setFlowDirection"; direction: "downstream" | "upstream" }
   | { type: "explainMissingFlow" }
   | { type: "copyMarkdown" }
@@ -44,8 +40,6 @@ export class InspectorController implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private history: string[] = [];
   private cursor = -1;
-  private expanded = { callers: false, callees: false };
-  private graphMode: "unit" | "file" | "flow" = "unit";
   private flowDirection: "downstream" | "upstream" = "downstream";
 
   constructor(private readonly cb: InspectorCallbacks) {}
@@ -68,9 +62,7 @@ export class InspectorController implements vscode.Disposable {
     this.refresh();
   }
 
-  open(unitId: string, pushHistory = true, mode?: "unit" | "file" | "flow") {
-    if (mode) this.graphMode = mode;
-    if (this.currentUnitId !== unitId) this.expanded = { callers: false, callees: false };
+  open(unitId: string, pushHistory = true) {
     if (pushHistory && this.currentUnitId !== unitId) {
       this.history = this.history.slice(0, this.cursor + 1);
       this.history.push(unitId);
@@ -96,17 +88,6 @@ export class InspectorController implements vscode.Disposable {
           case "jumpUnit":
             this.jumpTo(msg.unitId);
             break;
-          case "selectFile": {
-            const allUnits = this.cb.getGraph().units;
-            const target =
-              allUnits.find((u) => u.path === msg.path && u.kind !== "class") ??
-              allUnits.find((u) => u.path === msg.path);
-            if (target) {
-              this.jumpTo(target.id);
-              this.open(target.id, true);
-            }
-            break;
-          }
           case "jump":
             this.jumpTo(current);
             break;
@@ -115,14 +96,6 @@ export class InspectorController implements vscode.Disposable {
             break;
           case "forward":
             this.stepHistory(1);
-            break;
-          case "toggle":
-            this.expanded = { ...this.expanded, [msg.side]: !this.expanded[msg.side] };
-            this.refresh();
-            break;
-          case "setGraphMode":
-            this.graphMode = msg.mode === "file" ? "file" : msg.mode === "flow" ? "flow" : "unit";
-            this.refresh();
             break;
           case "setFlowDirection":
             this.flowDirection = msg.direction === "upstream" ? "upstream" : "downstream";
@@ -183,16 +156,13 @@ export class InspectorController implements vscode.Disposable {
     this.panel.title = `TraceDeck: ${unit.name}`;
     this.panel.webview.html = renderHtml(
       unit,
-      this.graphMode === "file" ? buildFileGraph(unit.path, graph, 1) : undefined,
       graph,
       this.cb.getCard(unit),
       {
         canBack: this.cursor > 0,
         canForward: this.cursor < this.history.length - 1,
-        graphMode: this.graphMode,
         flowDirection: this.flowDirection,
         aiLabel: AI_TARGET_LABELS[getConfiguredAiTarget()],
-        expanded: this.expanded,
         getCard: (u) => this.cb.getCard(u),
       },
     );

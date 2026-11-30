@@ -33,4 +33,15 @@ describe("buildReviewMarkdown", () => {
     expect(md).not.toContain("`b`");
     expect(md).toContain("- README.md");
   });
+  it("tags changed functions that no test reaches, and leaves tested ones alone", async () => {
+    const lib = await indexFile({ path: "lib.ts", lang: "typescript", source: `function tested() {\n  fetch("/x");\n}\nfunction inner() {\n  fetch("/y");\n}\nfunction viaHelper() {\n  inner();\n}\nfunction lonely() {\n  fetch("/z");\n}\n` });
+    const t = await indexFile({ path: "test/lib.test.ts", lang: "typescript", source: `function t1() {\n  tested();\n  viaHelper();\n}\n` });
+    const units = [...lib, ...t];
+    const all = new Map([["lib.ts", [[0, 11]] as [number, number][]]]);
+    const md = buildReviewMarkdown(units, buildGraph(units), all);
+    const line = (n: string) => md.split("\n").find((l) => l.includes(`\`${n}\``)) ?? "";
+    expect(line("lonely")).toContain("untested");
+    expect(line("tested")).not.toContain("untested");
+    expect(line("inner")).not.toContain("untested");
+  });
 });

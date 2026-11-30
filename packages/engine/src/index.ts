@@ -36,6 +36,7 @@ export {
 } from "./flow.js";
 export {
   buildFolderPrompt,
+  folderSchemaLines,
   computeFolderFingerprint,
   createFolderStore,
   folderKey,
@@ -46,3 +47,5 @@ export {
   type FolderStore,
   type StoredFolderCard,
 } from "./folderCard.js";
+export { foldersBottomUp, buildTreePrompt, type TreePromptInput } from "./treePrompt.js";
+export { verifyCard, type CardProblem } from "./verifyCard.js";

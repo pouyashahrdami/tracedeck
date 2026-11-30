@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildFileGraph, buildGraph, type CardHit, type Unit } from "../../engine/src/index.js";
+import { buildGraph, type CardHit, type Unit } from "../../engine/src/index.js";
 import { renderHtml, type ViewState } from "../src/inspectorView.js";
 
 const unit = (name: string, calls: string[] = [], path = "src/a.ts"): Unit => ({
@@ -18,29 +18,34 @@ const hit: CardHit = {
 } as CardHit;
 
 const state = (over: Partial<ViewState> = {}): ViewState => ({
-  canBack: false, canForward: false, graphMode: "unit", flowDirection: "downstream",
-  aiLabel: "Claude Code", expanded: { callers: false, callees: false }, getCard: () => undefined, ...over,
+  canBack: false, canForward: false, flowDirection: "downstream",
+  aiLabel: "Claude Code", getCard: () => undefined, ...over,
 });
 
 describe("editor Inspector", () => {
-  it("shows the risk sentence, graph and card sections, with Re-ask for a stale card", () => {
-    const html = renderHtml(units[1]!, undefined, graph, hit, state());
+  it("shows the risk sentence and card sections, with Re-ask for a stale card", () => {
+    const html = renderHtml(units[1]!, graph, hit, state());
     expect(html).toContain("A change reaches");
-    expect(html).toContain('data-act="select"');
     expect(html).toContain("Order matters.");
     expect(html).toContain("Inputs");
     expect(html).toContain("Re-ask AI");
   });
-  it("renders file and flow modes", () => {
-    const file = renderHtml(units[1]!, buildFileGraph("src/b.ts", graph, 1), graph, undefined, state({ graphMode: "file" }));
-    expect(file).toContain("Files that call into this one");
-    expect(file).toContain('data-act="selectFile"');
-    const flow = renderHtml(units[1]!, undefined, graph, undefined, state({ graphMode: "flow" }));
-    expect(flow).toContain("Downstream");
+  it("has no call graph or Unit/File tabs; the call graph lives in the bottom Panel", () => {
+    const html = renderHtml(units[1]!, graph, hit, state());
+    expect(html).not.toContain("Call graph around");
+    expect(html).not.toContain('data-mode=');
+    expect(html).not.toContain("Files that call into this one");
+    expect(html).toContain("Downstream");
   });
   it("offers Ask AI when unexplained and escapes names", () => {
-    expect(renderHtml(units[1]!, undefined, graph, undefined, state())).toContain("Ask AI");
+    expect(renderHtml(units[1]!, graph, undefined, state())).toContain("Ask AI");
     const evil = unit("<img onerror=x>");
-    expect(renderHtml(evil, undefined, buildGraph([evil]), undefined, state())).not.toContain("<img onerror");
+    expect(renderHtml(evil, buildGraph([evil]), undefined, state())).not.toContain("<img onerror");
+  });
+  it("warns when a card claims a caller the index does not back up", () => {
+    const bad = { ...hit, card: { ...hit.card, relations: [{ unit: "src/c.ts#leaf", role: "calledBy", note: "" }] } } as CardHit;
+    const html = renderHtml(units[1]!, graph, bad, state());
+    expect(html).toContain("Not backed by the call graph");
+    expect(html).toContain("called by leaf");
   });
 });

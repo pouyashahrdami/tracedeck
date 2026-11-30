@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import {
   rankHubs, parseCard, blastRadius, formatBlastMarkdown, buildTourMarkdown,
-  parseDiffRanges, buildReviewMarkdown, buildFolderPrompt,
+  parseDiffRanges, buildReviewMarkdown, buildFolderPrompt, buildTreePrompt, foldersBottomUp,
   type Unit, type Graph, type CardStore, type FolderStore,
 } from "../../engine/src/index.ts";
 import { SKILL_MD, SETUP_PROMPT, AGENT_POINTER_MARKER, AGENT_POINTER_SNIPPET } from "./skill.ts";
@@ -18,6 +18,8 @@ import { LENS_LABELS, searchUnits, type Lens } from "./sidebarCore.ts";
 const git = promisify(execFile);
 
 /** Everything the commands need from activate(); state is read through getters because it is reassigned on reindex. */
+const TREE_MAX_FUNCTIONS = 200; // one agent run; most-called functions first, the rest on a re-run
+
 export interface CommandDeps {
   root: vscode.Uri;
   dir: string;
@@ -46,7 +48,7 @@ export interface CommandDeps {
 }
 
 export function registerCommands(d: CommandDeps): vscode.Disposable[] {
-  const { root, dir, store, explorer, inspector, dock, enable, ensureIndex, pickUnit, promptFor, dispatchBatchPrompt, openMarkdown, applyFilter, jumpToUnit, recordTrail, revealUnit, notifyChange, nonClassUnits } = d;
+  const { root, dir, store, folderStore, explorer, inspector, dock, enable, ensureIndex, pickUnit, promptFor, dispatchBatchPrompt, openMarkdown, applyFilter, jumpToUnit, recordTrail, revealUnit, notifyChange, nonClassUnits } = d;
   return [
     vscode.commands.registerCommand("tracedeck.enable", enable),
     vscode.commands.registerCommand("tracedeck.showDock", () => vscode.commands.executeCommand("tracedeck.dock.focus")),
@@ -147,6 +149,40 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
         return void vscode.window.showInformationMessage(`TraceDeck: every function in ${folder} already has a fresh card.`);
       }
       await dispatchBatchPrompt(pending, `in ${folder}/ (including subfolders)`);
+    }),
+
+    vscode.commands.registerCommand("tracedeck.explainTree", async (node?: FolderNode | string) => {
+      if (!(await enable())) return;
+      await ensureIndex();
+      const folder =
+        node instanceof FolderNode
+          ? node.folder.path
+          : typeof node === "string"
+            ? node
+            : vscode.window.activeTextEditor
+              ? path.posix.dirname(path.relative(root.fsPath, vscode.window.activeTextEditor.document.uri.fsPath).replace(/\\/g, "/"))
+              : undefined;
+      if (!folder) return;
+      const inFolder = (p: string) => folder === "." || p.replace(/\\/g, "/").startsWith(`${folder}/`);
+      const all = d.units();
+      const pending = all
+        .filter((u) => u.kind !== "class" && inFolder(u.path) && store.get(u)?.status !== "fresh")
+        .sort((a, b) => d.graph().callersOf(b.id).length - d.graph().callersOf(a.id).length);
+      const functions = pending.slice(0, TREE_MAX_FUNCTIONS).map((u) => ({ id: u.id, outPath: d.promptFor(u).outPath }));
+      const folders = foldersBottomUp(folder, all).filter((f) => folderStore.get(f, all)?.status !== "fresh");
+      if (functions.length === 0 && folders.length === 0) {
+        return void vscode.window.showInformationMessage(`TraceDeck: everything in ${folder} already has a fresh card.`);
+      }
+      const system = pending[0] ? d.promptFor(pending[0]).system : "";
+      mkdirSync(path.join(dir, "inbox"), { recursive: true });
+      const prompt = buildTreePrompt({ folder, system, functions, folders });
+      d.setLastPrompt(prompt);
+      await dispatchPromptToAi(prompt);
+      if (pending.length > functions.length) {
+        void vscode.window.showInformationMessage(
+          `TraceDeck: covered the ${functions.length} most-used of ${pending.length} functions. Run it again afterwards for the rest.`,
+        );
+      }
     }),
 
     vscode.commands.registerCommand("tracedeck.explainTopHubs", async () => {

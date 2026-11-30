@@ -5,6 +5,8 @@ import {
   computeSignals,
   scoreCriticality,
   traceFlow,
+  verifyCard,
+  type Card,
   type CardHit,
   type Graph,
   type Level,
@@ -53,6 +55,14 @@ function unitRow(u: Unit, state: DockState, extra = ""): string {
 }
 
 /** The one-sentence risk summary shown in the dock and the editor Inspector. */
+/** Callout for card claims the call graph does not back up; empty when the card checks out. */
+export function renderUnverified(card: Card | undefined, u: Unit, graph: Graph): string {
+  const problems = card ? verifyCard(card, u, graph) : [];
+  if (problems.length === 0) return "";
+  const claims = problems.map((p) => `${p.problem === "not-a-callee" ? "calls" : "called by"} ${esc(p.relation.unit.split("#").pop() ?? p.relation.unit)}`);
+  return `<div class="callout">${icon("stale")}<span><b>Not backed by the call graph:</b> ${claims.join(", ")}</span></div>`;
+}
+
 export function describeRisk(graph: Graph, u: Unit): { level: Level; lead: string; rest: string } {
   const level = scoreCriticality(computeSignals(u, graph)).level;
   const blast = blastRadius(u.id, graph);
@@ -85,6 +95,7 @@ function renderBrief(s: DockState, u: Unit): string {
     ${card ? `<p>${esc(card.summary)}</p>` : `<p class="dim">Not explained yet. Ask your AI to write a card, or explore the graph.</p>`}
     ${card?.effects?.length ? `<div class="dim small">Effects: ${card.effects.map(esc).join(", ")}</div>` : ""}
     ${(card?.gotchas ?? []).slice(0, 2).map((g) => `<div class="callout">${icon("stale")}<span>${esc(g)}</span></div>`).join("")}
+    ${renderUnverified(card, u, graph)}
     ${hit?.status === "stale" ? `<div class="dim small">Code changed since this was explained.</div>` : ""}
     <div class="acts">
       ${action ? `<button class="btn" data-act="ask">${icon("spark")} ${action.label}</button>` : ""}

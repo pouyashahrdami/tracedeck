@@ -136,6 +136,20 @@ export function ingestFolderInbox({
   return result;
 }
 
+/** The instruction block shared by single-folder and whole-tree prompts. */
+export function folderSchemaLines(folderPath: string, inboxFile: string): string[] {
+  return [
+    `Write a single JSON file to \`${inboxFile}\` with this exact schema (no markdown fences):`,
+    `{`,
+    `  "path": "${folderPath}",`,
+    `  "role": "1-2 concise sentences explaining what this folder/package owns.",`,
+    `  "keyFiles": ["top 2-4 entry/important file paths"],`,
+    `  "dependsOnFolders": ["folder paths"],`,
+    `  "usedByFolders": ["folder paths"]`,
+    `}`,
+  ];
+}
+
 export function buildFolderPrompt(
   folderPath: string,
   units: Unit[],
@@ -176,14 +190,7 @@ export function buildFolderPrompt(
     `Depends on folders: ${[...dependsOn].join(", ") || "none"}`,
     `Used by folders: ${[...usedBy].join(", ") || "none"}`,
     ``,
-    `Write a single JSON file to \`${inboxFile}\` with this exact schema (no markdown fences):`,
-    `{`,
-    `  "path": "${folderPath}",`,
-    `  "role": "1-2 concise sentences explaining what this folder/package owns.",`,
-    `  "keyFiles": ["top 2-4 entry/important file paths"],`,
-    `  "dependsOnFolders": ["folder paths"],`,
-    `  "usedByFolders": ["folder paths"]`,
-    `}`,
+    ...folderSchemaLines(folderPath, inboxFile),
   ].join("\n");
 
   return { inboxFile, prompt };
