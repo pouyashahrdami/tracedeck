@@ -12,6 +12,9 @@
 - New `exec` sensitive tag (child_process, subprocess, eval) and wider network/database/auth detection.
 - Redefined functions get `~2`, `~3` id suffixes instead of colliding; existing cards stay valid.
 - `cards.json` is parsed once until it changes on disk, which speeds up large repos.
+- **Review changes**: "TraceDeck: Review uncommitted changes" ranks changed functions by risk, reach and sensitive tags.
+- Search filters `effect:db|net|fs|pay|sh` and `path:`; inspector shortcuts Alt+Left/Right and `/`.
+- Internal: command registration and inspector rendering moved out of the two largest files.
 - New setting `tracedeck.followCursor`; internal commands hidden from the palette.
 
 ## 0.1.2
