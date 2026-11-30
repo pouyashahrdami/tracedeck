@@ -209,7 +209,7 @@ export class SidebarHudProvider implements vscode.WebviewViewProvider {
         </div>
         <div class="search-box">
           <span class="search-icon">${ICON.search}</span>
-          <input id="hudSearch" type="text" value="${esc(this.searchQuery)}" placeholder="Search symbol, path, or effect..." />
+          <input id="hudSearch" type="text" value="${esc(this.searchQuery)}" placeholder="Search (try effect:db path:src/)" />
           <button id="clearSearch" class="clear-btn ${this.searchQuery ? "" : "hidden"}" title="Clear">×</button>
         </div>
         <div class="filters">

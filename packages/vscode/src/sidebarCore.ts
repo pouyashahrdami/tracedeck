@@ -186,6 +186,8 @@ export interface SearchHit {
   effects: string[];
 }
 
+const EFFECT_ALIAS: Record<string, string> = { db: "database", net: "network", fs: "filesystem", pay: "payment", sh: "exec" };
+
 export function searchUnits(
   units: readonly Unit[],
   query: string,
@@ -194,9 +196,18 @@ export function searchUnits(
   getEffects?: (u: Unit) => string[],
   limit = 30,
 ): SearchHit[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return [];
-  const tokens = q.split(/\s+/).filter(Boolean);
+  // `effect:db` and `path:src/` narrow the results; everything else is a free-text term.
+  const effectFilters: string[] = [];
+  const pathFilters: string[] = [];
+  const tokens: string[] = [];
+  for (const t of query.trim().toLowerCase().split(/\s+/).filter(Boolean)) {
+    const m = /^(effect|path):(.+)$/.exec(t);
+    if (m?.[1] === "effect") effectFilters.push(EFFECT_ALIAS[m[2]!] ?? m[2]!);
+    else if (m) pathFilters.push(m[2]!);
+    else tokens.push(t);
+  }
+  if (tokens.length === 0 && effectFilters.length === 0 && pathFilters.length === 0) return [];
+  const q = tokens.join(" ");
   const scored: { hit: SearchHit; rank: number }[] = [];
 
   for (const unit of units) {
@@ -211,15 +222,19 @@ export function searchUnits(
 
     const hay = `${nameLow} ${qualLow} ${pathLow} ${sumLow} ${effLow}`;
     if (!tokens.every((t) => hay.includes(t))) continue;
+    if (!effectFilters.every((f) => effLow.includes(f))) continue;
+    if (!pathFilters.every((f) => pathLow.includes(f))) continue;
 
     let rank = 0;
-    if (nameLow === q) rank += 120;
-    else if (nameLow.startsWith(q)) rank += 80;
-    else if (nameLow.includes(q)) rank += 50;
-    if (qualLow.includes(q)) rank += 30;
-    if (pathLow.includes(q)) rank += 20;
-    if (effLow.includes(q)) rank += 15;
-    if (sumLow.includes(q)) rank += 10;
+    if (q) {
+      if (nameLow === q) rank += 120;
+      else if (nameLow.startsWith(q)) rank += 80;
+      else if (nameLow.includes(q)) rank += 50;
+      if (qualLow.includes(q)) rank += 30;
+      if (pathLow.includes(q)) rank += 20;
+      if (effLow.includes(q)) rank += 15;
+      if (sumLow.includes(q)) rank += 10;
+    }
 
     const { level, score } = scoreCriticality(computeSignals(unit, graph));
     rank += Math.round(score * 0.25);

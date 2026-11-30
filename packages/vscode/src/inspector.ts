@@ -581,6 +581,12 @@ function renderHtml(
     bind("explainMissingFlow", () => vscode.postMessage({ type: "explainMissingFlow" }));
     bind("depth1", () => vscode.postMessage({ type: "setDepth", depth: 1 }));
     bind("depth2", () => vscode.postMessage({ type: "setDepth", depth: 2 }));
+    document.addEventListener("keydown", (e) => {
+      const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+      if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); vscode.postMessage({ type: "back" }); }
+      else if (e.altKey && e.key === "ArrowRight") { e.preventDefault(); vscode.postMessage({ type: "forward" }); }
+      else if (e.key === "/" && !typing) { e.preventDefault(); document.getElementById("question")?.focus(); }
+    });
 
     // Interactive SVG pan, zoom, hover-highlight, and tooltip
     const viewport = document.getElementById("graphViewport");

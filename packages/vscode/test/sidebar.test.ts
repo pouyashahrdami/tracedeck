@@ -115,6 +115,18 @@ describe("sidebarCore", () => {
     expect(dbHits.map((h) => h.unit.id)).toEqual(["u1"]);
   });
 
+  it("supports effect: and path: filters with aliases", () => {
+    const sample: Unit[] = [
+      makeUnit({ id: "u1", name: "saveUser", path: "src/db/user.ts" }),
+      makeUnit({ id: "u2", name: "saveCart", path: "src/web/cart.ts" }),
+    ];
+    const g = buildGraph(sample);
+    const eff = (u: Unit) => (u.id === "u1" ? ["database"] : []);
+    expect(searchUnits(sample, "effect:db", getStatus, g, eff).map((h) => h.unit.id)).toEqual(["u1"]);
+    expect(searchUnits(sample, "save path:web", getStatus, g, eff).map((h) => h.unit.id)).toEqual(["u2"]);
+    expect(searchUnits(sample, "effect:db path:web", getStatus, g, eff)).toEqual([]);
+  });
+
   it("groups units by detected signals and card effects", () => {
     const sample: Unit[] = [
       makeUnit({ id: "u1", name: "queryOrders", path: "src/orders.ts", body: "function queryOrders() { prisma.order.findMany(); }" }),
