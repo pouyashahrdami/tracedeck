@@ -8,7 +8,7 @@ import {
   parseDiffRanges, buildReviewMarkdown, rankChangedUnits, createReviewStore, parseFileHistory, buildFolderPrompt, buildTreePrompt, foldersBottomUp,
   type Unit, type Graph, type CardStore, type FolderStore, type FileHistory,
 } from "../../engine/src/index.ts";
-import { SKILL_MD, SETUP_PROMPT, AGENT_POINTER_MARKER, AGENT_POINTER_SNIPPET } from "./skill.ts";
+import { SKILL_MD, SKILL_DIRS, SETUP_PROMPT, AGENT_POINTER_MARKER, AGENT_POINTER_SNIPPET } from "./skill.ts";
 import { dispatchPromptToAi, pickAiTarget } from "./aiRouter.ts";
 import type { InspectorController } from "./inspector.ts";
 import type { DockProvider } from "./dock.ts";
@@ -152,7 +152,7 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
           : typeof node === "string"
             ? node
             : vscode.window.activeTextEditor
-              ? path.relative(root.fsPath, vscode.window.activeTextEditor.document.uri.fsPath)
+              ? path.relative(root.fsPath, vscode.window.activeTextEditor.document.uri.fsPath).split(path.sep).join("/")
               : undefined;
       if (!targetPath) return;
       const pending = d.units().filter((u) => u.path === targetPath && u.kind !== "class" && store.get(u)?.status !== "fresh");
@@ -369,7 +369,7 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
 
     vscode.commands.registerCommand("tracedeck.installSkill", async () => {
       const enc = new TextEncoder();
-      for (const base of [".claude/skills/tracedeck", ".agents/skills/tracedeck"]) {
+      for (const base of SKILL_DIRS) {
         await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(root, base, "SKILL.md"), enc.encode(SKILL_MD));
       }
       const mdTargets = ["AGENTS.md", "CLAUDE.md"].filter((f) => existsSync(path.join(root.fsPath, f)));

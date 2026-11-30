@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import {
-  buildGraph, blastRadius, formatBlastMarkdown, buildReviewMarkdown, rankChangedUnits, parseDiffRanges, findUnits, indexFiles,
+  buildGraph, blastRadius, indexFile, computeSignals, type SensitiveTag, type Level, formatBlastMarkdown, buildReviewMarkdown, rankChangedUnits, parseDiffRanges, findUnits, indexFiles,
   loadUnitCache, saveUnitCache, EXT_LANG, IGNORED_DIRS, GENERATED, SECRET, MAX_FILE_BYTES, type IndexFilesInput,
 } from "./index.js";
 
@@ -14,9 +14,12 @@ const USAGE = `usage: tracedeck <command> [options]
 options:
   --json             structured output (blast)
   --scope <dir>      the folder this task is meant to touch (review): changes elsewhere are flagged
-  --check            with --scope, exit 3 when any changed function is outside it
+  --forbid <tags>    new effects not allowed (review): any, or a list of database,network,filesystem,payment,auth,exec.
+                     A changed function that gains one of them versus HEAD (or a new function that has one) is a violation
+  --max-risk <level> highest risk level allowed on a changed function: low, medium or high
+  --check            exit 3 when any rule (--scope, --forbid, --max-risk) is violated; needs at least one rule
   --root <dir>       project folder to index (default: the git repository around the current directory)
-exit codes: 0 ok, 1 error, 2 bad usage or ambiguous name, 3 --check failed`;
+exit codes: 0 ok, 1 error, 2 bad usage or ambiguous name, 3 a --check rule was violated`;
 
 export interface CliResult {
   code: number;
@@ -56,6 +59,25 @@ async function loadIndex(root: string, warn: (m: string) => void) {
   return { units, graph: buildGraph(units) };
 }
 
+const TAGS: readonly SensitiveTag[] = ["database", "network", "filesystem", "payment", "auth", "exec"];
+const LEVEL_RANK: Record<Level, number> = { LOW: 0, MEDIUM: 1, HIGH: 2 };
+
+/** Effect tags per unit id as of HEAD; an empty map when the file did not exist or cannot be parsed there. */
+async function headTags(root: string, rel: string): Promise<Map<string, Set<SensitiveTag>>> {
+  const lang = EXT_LANG[path.extname(rel)];
+  let source: string;
+  try {
+    source = git(root, ["show", `HEAD:./${rel}`]);
+  } catch (err) {
+    // Only "no such file at HEAD" means a new file; anything else must not read as "every effect is new".
+    if (/does not exist|exists on disk, but not in/.test(String((err as { stderr?: unknown }).stderr))) return new Map();
+    throw err;
+  }
+  const units = await indexFile({ path: rel, source, lang });
+  const none = buildGraph(units);
+  return new Map(units.map((u) => [u.id, new Set(computeSignals(u, none).sensitive)]));
+}
+
 const within = (dir: string, p: string) => p === dir || p.startsWith(dir + path.sep);
 
 /**
@@ -67,7 +89,7 @@ function resolveRoot(rootArg: string | undefined, cwd: string, env: Record<strin
   if (rootArg) return path.resolve(cwd, rootArg);
   const real = (p: string) => {
     try {
-      return realpathSync(p);
+      return realpathSync.native(p);
     } catch {
       return path.resolve(p);
     }
@@ -87,21 +109,29 @@ export async function run(argv: string[], cwd: string, env: Record<string, strin
     return result(2);
   };
 
-  const flags = { json: false, check: false, root: undefined as string | undefined, scope: undefined as string | undefined };
+  const flags = { json: false, check: false, root: undefined as string | undefined, scope: undefined as string | undefined, forbid: undefined as string | undefined, maxRisk: undefined as string | undefined };
   const pos: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--json") flags.json = true;
     else if (a === "--check") flags.check = true;
-    else if (a === "--root" || a === "--scope") {
+    else if (a === "--root" || a === "--scope" || a === "--forbid" || a === "--max-risk") {
       const v = argv[++i];
       if (!v || v.startsWith("--")) return usage();
-      flags[a === "--root" ? "root" : "scope"] = v;
+      flags[a === "--max-risk" ? "maxRisk" : (a.slice(2) as "root" | "scope" | "forbid")] = v;
     } else if (a.startsWith("--")) return usage();
     else pos.push(a);
   }
   const [cmd, query] = pos;
-  if ((cmd !== "blast" && cmd !== "review") || (cmd === "blast" && !query) || (flags.check && !flags.scope)) return usage();
+  const forbid = flags.forbid === undefined ? [] : flags.forbid === "any" ? [...TAGS] : flags.forbid.split(",");
+  const maxRisk = flags.maxRisk?.toUpperCase() as Level | undefined;
+  if (
+    (cmd !== "blast" && cmd !== "review") || (cmd === "blast" && !query) ||
+    (flags.check && !flags.scope && !flags.forbid && !maxRisk) ||
+    ((flags.forbid || maxRisk) && !flags.check) || // a rule that only prints would look like a passing gate
+    forbid.some((t) => !TAGS.includes(t as SensitiveTag)) ||
+    (maxRisk !== undefined && !(maxRisk in LEVEL_RANK))
+  ) return usage();
 
   let root: string;
   try {
@@ -128,10 +158,26 @@ export async function run(argv: string[], cwd: string, env: Record<string, strin
     for (const p of listSources(root)) if (untracked.has(p) && !changes.has(p)) changes.set(p, [[0, Number.MAX_SAFE_INTEGER]]);
     log(buildReviewMarkdown(units, graph, changes, { scope: flags.scope }));
     if (flags.check) {
-      const scope = flags.scope!.replace(/^\.?\/+|\/+$/g, "");
-      const outside = rankChangedUnits(units, graph, changes).filter((r) => r.u.path !== scope && !r.u.path.startsWith(scope + "/"));
-      if (outside.length) {
-        warn(`${outside.length} changed function(s) outside ${scope}/, first: ${outside[0].u.qualifiedName} (${outside[0].u.path})`);
+      const ranked = rankChangedUnits(units, graph, changes);
+      const violations: string[] = [];
+      if (flags.scope) {
+        const scope = flags.scope.replace(/^\.?\/+|\/+$/g, "");
+        for (const r of ranked) if (r.u.path !== scope && !r.u.path.startsWith(scope + "/")) violations.push(`outside ${scope}/: ${r.u.qualifiedName} (${r.u.path})`);
+      }
+      if (maxRisk) {
+        for (const r of ranked) if (LEVEL_RANK[r.c.level] > LEVEL_RANK[maxRisk]) violations.push(`risk ${r.c.level} above ${maxRisk}: ${r.u.qualifiedName} (${r.u.path})`);
+      }
+      if (forbid.length) {
+        const before = new Map<string, Map<string, Set<SensitiveTag>>>();
+        for (const r of ranked) {
+          if (!before.has(r.u.path)) before.set(r.u.path, await headTags(root, r.u.path));
+          const had = before.get(r.u.path)!.get(r.u.id) ?? new Set<SensitiveTag>();
+          const gained = r.sens.filter((t) => forbid.includes(t) && !had.has(t));
+          if (gained.length) violations.push(`new effect ${gained.join(", ")}: ${r.u.qualifiedName} (${r.u.path})`);
+        }
+      }
+      if (violations.length) {
+        warn(`${violations.length} rule violation(s):\n${violations.map((v) => `  ${v}`).join("\n")}`);
         return result(3);
       }
     }

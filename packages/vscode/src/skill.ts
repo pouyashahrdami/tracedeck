@@ -1,4 +1,7 @@
+import { createHash } from "node:crypto";
+
 export const SKILL_NAME = "tracedeck";
+export const SKILL_DIRS = [".claude/skills/tracedeck", ".agents/skills/tracedeck"];
 
 export const SKILL_MD = `---
 name: tracedeck
@@ -11,7 +14,10 @@ description: Explain a function for the TraceDeck VS Code extension, and check w
 Run \`.tracedeck/bin/tracedeck blast <function>\` (add \`--json\` for structured output). It lists everything that calls the function, the entry points it reaches, and the database, network, payment, auth or exec code on the path. \`<function>\` is a name, \`Class.method\`, or \`path#name\`; an ambiguous name prints the ids to choose from (exit 2).
 
 ## Checking your work against the goal
-When you finish, run \`.tracedeck/bin/tracedeck review --scope <folder> --check\`, where \`<folder>\` is the folder the task was meant to touch. It ranks your uncommitted changes (new files included) by risk and exits 3 if any changed function is outside the folder: undo that edit or tell the user why it was needed. Without \`--scope --check\` it only lists.
+When you finish, run \`.tracedeck/bin/tracedeck review --check --scope <folder>\`, where \`<folder>\` is the folder the task was meant to touch. It ranks your uncommitted changes (new files included) by risk and exits 3, listing each violation, if any changed function is outside the folder: undo that edit or tell the user why it was needed. More rules, all enforced by \`--check\`:
+- \`--forbid any\` (or a list such as \`network,exec\`): fail if a changed function gains a database, network, filesystem, payment, auth or exec effect it did not have at HEAD.
+- \`--max-risk medium\`: fail if a changed function scores above that level.
+Without \`--check\` it only lists.
 
 ## Subagents and git worktrees
 \`.tracedeck/\` is git-ignored, so a worktree checkout does not have the launcher. Use the main checkout's: \`"$(git rev-parse --git-common-dir)/../.tracedeck/bin/tracedeck"\`. It still indexes the worktree you run it from, so you see your own edits. Parallel runs are safe. The launcher exists once the extension has indexed the project.
@@ -51,3 +57,16 @@ export const SETUP_PROMPT = `Set up the TraceDeck skill in this project.
 Create the file .claude/skills/tracedeck/SKILL.md and a copy at .agents/skills/tracedeck/SKILL.md with exactly this content, then change nothing else:
 
 ${SKILL_MD}`;
+
+/**
+ * sha256 prefixes (CRLF and trailing whitespace normalized) of every released SKILL_MD under the `tracedeck` name before the current one (0.3.x). The earlier CodeAtlas skills lived in another folder.
+ * When you change SKILL_MD, add the previous text's hash here, or installed copies will never refresh.
+ */
+const SHIPPED_BEFORE = new Set(["3a4f168be4edb2da"]);
+
+export const skillHash = (text: string) => createHash("sha256").update(text.replace(/\r\n/g, "\n").trimEnd()).digest("hex").slice(0, 16);
+
+/** What to write over an installed skill: only a file that is exactly an older shipped version, so a user's edits are never lost. */
+export function upgradeSkill(existing: string): string | undefined {
+  return SHIPPED_BEFORE.has(skillHash(existing)) ? SKILL_MD : undefined;
+}

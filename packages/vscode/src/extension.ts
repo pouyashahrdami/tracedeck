@@ -18,6 +18,8 @@ import { ExplorerProvider, UnitNode, type ExplorerFilter } from "./sidebar.ts";
 import { findUnitAtCursor } from "./sidebarCore.ts";
 import { registerCommands } from "./commands.ts";
 import { watchGit } from "./gitWatch.ts";
+import { launcherScripts } from "./launcher.ts";
+import { SKILL_DIRS, upgradeSkill } from "./skill.ts";
 
 const LANG: Record<string, Lang> = {
   typescript: "typescript", typescriptreact: "tsx",
@@ -34,6 +36,8 @@ export function activate(ctx: vscode.ExtensionContext) {
   const root = vscode.workspace.workspaceFolders?.[0]?.uri;
   if (!root) return;
   const dir = path.join(root.fsPath, ".tracedeck");
+  // Unit ids and the CLI's git paths use `/` on every OS; path.relative would give `\\` on Windows.
+  const toRel = (abs: string) => path.relative(root.fsPath, abs).split(path.sep).join("/");
   const log = vscode.window.createOutputChannel("TraceDeck");
   ctx.subscriptions.push(log);
   const warnOnce = new Set<string>();
@@ -138,7 +142,7 @@ export function activate(ctx: vscode.ExtensionContext) {
   const unitAtCursor = () => {
     const ed = vscode.window.activeTextEditor;
     if (!ed) return undefined;
-    return findUnitAtCursor(units, path.relative(root.fsPath, ed.document.uri.fsPath), ed.selection.active.line);
+    return findUnitAtCursor(units, toRel(ed.document.uri.fsPath), ed.selection.active.line);
   };
 
   const explorerView = vscode.window.createTreeView("tracedeck.explorer", { treeDataProvider: explorer });
@@ -196,17 +200,32 @@ export function activate(ctx: vscode.ExtensionContext) {
 
   const unitCache: UnitCache = loadUnitCache(dir, ctx.extension.packageJSON.version); // warm start; the CLI shares this file
   let reindexGen = 0;
-  // Stable path for agents (named in the skill); rewritten each index so it follows extension upgrades.
+  // Stable paths for agents (named in the skill); rewritten each index so they follow extension upgrades.
   const writeCliLauncher = () => {
     try {
       const bin = path.join(dir, "bin");
       mkdirSync(bin, { recursive: true });
-      const launcher = path.join(bin, "tracedeck");
-      const q = (v: string) => `'${v.replace(/'/g, `'\\''`)}'`; // POSIX single-quote; JSON.stringify would still let $ and backticks expand
-      writeFileSync(launcher, `#!/bin/sh\nTRACEDECK_ROOT=${q(root!.fsPath)} exec node ${q(path.join(ctx.extensionPath, "dist", "cli.js"))} "$@"\n`);
-      chmodSync(launcher, 0o755);
+      const { sh, cmd } = launcherScripts({ root: root!.fsPath, cli: path.join(ctx.extensionPath, "dist", "cli.js"), nodeExe: process.execPath });
+      writeFileSync(path.join(bin, "tracedeck"), sh);
+      chmodSync(path.join(bin, "tracedeck"), 0o755);
+      writeFileSync(path.join(bin, "tracedeck.cmd"), cmd);
     } catch (err) {
       log.appendLine(`could not write CLI launcher: ${err instanceof Error ? err.message : err}`);
+    }
+  };
+  // A skill installed by an older TraceDeck would keep telling agents the old commands; refresh the ones that exist.
+  const upgradeInstalledSkills = () => {
+    for (const base of SKILL_DIRS) {
+      const file = path.join(root!.fsPath, base, "SKILL.md");
+      try {
+        const next = existsSync(file) ? upgradeSkill(readFileSync(file, "utf8")) : undefined;
+        if (next) {
+          writeFileSync(file, next);
+          log.appendLine(`updated ${base}/SKILL.md to this TraceDeck version's skill`);
+        }
+      } catch (err) {
+        log.appendLine(`could not update ${base}/SKILL.md: ${err instanceof Error ? err.message : err}`);
+      }
     }
   };
   async function reindex() {
@@ -224,7 +243,7 @@ export function activate(ctx: vscode.ExtensionContext) {
       await Promise.all(files.slice(i, i + STAT_CHUNK).map(async (f) => {
         const lang = EXT_LANG[path.extname(f.fsPath)];
         if (!lang) return;
-        const rel = path.relative(root!.fsPath, f.fsPath);
+        const rel = toRel(f.fsPath);
         try {
           const st = await stat(f.fsPath);
           if (st.size > MAX_FILE_BYTES) {
@@ -252,6 +271,7 @@ export function activate(ctx: vscode.ExtensionContext) {
       log.appendLine(`could not save index cache: ${err instanceof Error ? err.message : err}`);
     }
     writeCliLauncher();
+    upgradeInstalledSkills();
     notifyChange();
     indexState = failed.length ? "failed" : "ready";
     updateStatusBar();
@@ -261,7 +281,7 @@ export function activate(ctx: vscode.ExtensionContext) {
   const ensureIndex = () => (indexing ??= reindex());
 
   const unitAt = (doc: vscode.TextDocument, line: number) => {
-    const rel = path.relative(root.fsPath, doc.uri.fsPath);
+    const rel = toRel(doc.uri.fsPath);
     return units.find((u) => u.id.startsWith(rel + "#") && u.startLine === line && u.kind !== "class");
   };
 
@@ -311,7 +331,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     if (typeof arg === "string") return units.find((u) => u.id === arg);
     const ed = vscode.window.activeTextEditor;
     if (!ed) return undefined;
-    const rel = path.relative(root!.fsPath, ed.document.uri.fsPath);
+    const rel = toRel(ed.document.uri.fsPath);
     return findUnitAtCursor(units, rel, ed.selection.active.line);
   }
 
@@ -337,7 +357,7 @@ export function activate(ctx: vscode.ExtensionContext) {
           return [new vscode.CodeLens(r, { title: "✨ TraceDeck: enable for this workspace", command: "tracedeck.enable" })];
         }
         await ensureIndex();
-        const rel = path.relative(root.fsPath, doc.uri.fsPath);
+        const rel = toRel(doc.uri.fsPath);
         return units.filter((u) => u.id.startsWith(rel + "#") && u.kind !== "class").flatMap((u) => {
           const range = new vscode.Range(u.startLine, 0, u.startLine, 0);
           const hit = store.get(u);
@@ -364,7 +384,7 @@ export function activate(ctx: vscode.ExtensionContext) {
 
     vscode.languages.registerHoverProvider(Object.keys(LANG).map((language) => ({ language })), {
       provideHover(doc, pos) {
-        const rel = path.relative(root.fsPath, doc.uri.fsPath);
+        const rel = toRel(doc.uri.fsPath);
         const u = findUnitAtCursor(units, rel, pos.line) ?? unitAt(doc, pos.line);
         const hit = u && store.get(u);
         if (!u || !hit) return undefined;

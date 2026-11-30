@@ -20,7 +20,7 @@ TraceDeck is a codebase intelligence engine and VS Code extension that indexes T
 2. Install the generated `.vsix` into VS Code (or Antigravity / Cursor):
 
    ```bash
-   code --install-extension packages/vscode/tracedeck-vscode-0.3.3.vsix
+   code --install-extension packages/vscode/tracedeck-vscode-0.4.0.vsix
    ```
 
 3. Open any project, click the **TraceDeck** icon in the Activity Bar, and run **Set up AI skill** (`tracedeck.installSkill`) to install `.agents/skills/tracedeck/SKILL.md` and `.claude/skills/tracedeck/SKILL.md` in your repo.

@@ -31,11 +31,25 @@ All explanations are stored as structured JSON cards inside `.tracedeck/` in you
 
 `Review uncommitted changes within a folder` flags every changed function outside the folder the work was meant to touch.
 
+### Let your agent use it (CLI)
+
+Once the extension has indexed a project, `.tracedeck/bin/tracedeck` is there for any agent with a shell. **Set up AI skill** teaches the agent to use it (projects that already have the skill are refreshed automatically).
+
+```bash
+.tracedeck/bin/tracedeck blast chargeCustomer          # what breaks if this changes (--json for scripts)
+.tracedeck/bin/tracedeck review                        # uncommitted changes, riskiest first
+.tracedeck/bin/tracedeck review --check --scope src/billing --forbid any --max-risk medium
+```
+
+`--check` exits 3 and prints each violation: a change outside the scope folder, a changed function that gained a database, network, filesystem, payment, auth or exec effect versus HEAD, or a risk above the level you set. Run it as the last step of an agent task, in a git hook, or in CI. In a git worktree (subagents) use `"$(git rev-parse --git-common-dir)/../.tracedeck/bin/tracedeck"`; it indexes the checkout you run it from.
+
 ## Limits
 
 - The call graph is name-based: a call to `save` links to every function named `save`.
 - Git history is per file and covers 90 days.
 - Git worktrees are not watched for branch changes.
+- `--forbid` compares a function with its HEAD version by id, so a renamed or moved function counts as new. The CLI uses the same name-based call graph and regex effect detection as the editor, so treat a violation as a prompt to look, not proof.
+- The Windows launcher and path handling are covered by unit tests, not yet by a run on a real Windows machine.
 
 ## Getting Started
 

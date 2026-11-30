@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- **Agent CLI.** `.tracedeck/bin/tracedeck blast <function>` and `... review` give any agent with a shell (Claude Code, Codex, Cursor, subagents) the call graph, blast radius and risk-ranked change review, with no server and no memory while idle. Output is Markdown, or `--json` for `blast`. The extension writes the launcher (`tracedeck` for sh, `tracedeck.cmd` for Windows) on every index; it uses `node` from PATH, or the editor's own binary when there is none.
+- **Shared index.** The index is cached in `.tracedeck/units.json` (atomic writes, keyed by extension version). The editor starts warm from it and the CLI reuses it, re-parsing only files that changed.
+- **Goal checks.** `review --check` exits 3 and lists each violation: `--scope <folder>` (changes outside the folder the task was meant to touch), `--forbid any|network,exec,...` (a changed function gained an effect it did not have at HEAD, or a new function has one), `--max-risk low|medium|high`. Untracked files are reviewed too. Use it as a final step in an agent task, a git hook or CI.
+- **Subagents and worktrees.** A caller outside the workspace (a subagent in a git worktree) indexes its own checkout; parallel runs are safe. The skill documents the worktree launcher path.
+- **Skill upgrades itself.** Installed `.claude/skills/tracedeck/SKILL.md` and `.agents/skills/tracedeck/SKILL.md` are refreshed when this version carries a newer one (a `tracedeck-skill:N` marker; files that are not TraceDeck's, or newer, are left alone).
+- **Windows.** Unit paths always use `/` (they used `\` on Windows, which broke matching against git output), and the launcher has a `.cmd` twin. Cards written on Windows before 0.4.0 are keyed by the old paths and will show as missing; re-run Ask AI to regenerate them.
+
 ## 0.3.3
 
 - **Blast radius lives in the Inspector.** The Brief (dock and editor Inspector) has a "Reaches" section listing the entry points and the database, network, payment, auth or exec code a change can reach, as clickable names. The "Show what a change reaches" command now opens it instead of a Markdown file.

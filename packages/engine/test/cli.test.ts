@@ -20,6 +20,7 @@ beforeEach(() => {
   sh(repo, "init", "-q");
   sh(repo, "config", "user.email", "t@t.t");
   sh(repo, "config", "user.name", "t");
+  sh(repo, "config", "commit.gpgsign", "false");
   put(repo, "billing/pay.ts", 'export function pay() { fetch("/charge"); }\n');
   put(repo, "app/main.ts", "export function main() { pay(); }\nexport function save() {}\n");
   put(repo, "app/other.ts", "export function save() {}\n");
@@ -82,6 +83,40 @@ describe("review", () => {
     expect(bad.out).toContain("outside scope");
     sh(repo, "checkout", "--", "app/other.ts");
     expect((await cli(["review", "--scope", "./billing/", "--check"])).code).toBe(0);
+  });
+
+  it("--forbid fails only on effects gained versus HEAD", async () => {
+    // pay already used the network: touching it again is not a new effect
+    put(repo, "billing/pay.ts", 'export function pay() { fetch("/other"); }\n');
+    expect((await cli(["review", "--forbid", "network", "--check"])).code).toBe(0);
+    // gaining exec is
+    put(repo, "billing/pay.ts", 'import { execSync } from "child_process";\nexport function pay() { fetch("/other"); execSync("rm -rf x"); }\n');
+    const gain = await cli(["review", "--forbid", "exec,payment", "--check"]);
+    expect(gain.code).toBe(3);
+    expect(gain.err).toContain("new effect exec");
+    expect(gain.err).toContain("pay");
+    // a brand-new function that talks to the network counts as a new effect
+    sh(repo, "checkout", "--", "billing/pay.ts");
+    put(repo, "app/fresh.ts", 'export function fresh() { fetch("/new"); }\n');
+    expect((await cli(["review", "--forbid", "any", "--check"])).code).toBe(3);
+    expect((await cli(["review", "--forbid", "exec", "--check"])).code).toBe(0);
+  });
+
+  it("--max-risk fails when a changed function is riskier than allowed", async () => {
+    put(repo, "billing/pay.ts", 'export function pay() { fetch("/other"); stripe.charge(1); db.query("x"); }\n');
+    const level = /`pay`[^\n]*\): (LOW|MEDIUM|HIGH)/.exec((await cli(["review"])).out)?.[1];
+    expect(level === "MEDIUM" || level === "HIGH").toBe(true); // the rule below is only meaningful above LOW
+    const r = await cli(["review", "--max-risk", "low", "--check"]);
+    expect(r.code).toBe(3);
+    expect(r.err).toContain(`risk ${level}`);
+    expect((await cli(["review", "--max-risk", "high", "--check"])).code).toBe(0);
+  });
+
+  it("rejects rules without --check, and unknown rule values", async () => {
+    expect((await cli(["review", "--forbid", "any"])).code).toBe(2);
+    expect((await cli(["review", "--max-risk", "high"])).code).toBe(2);
+    expect((await cli(["review", "--forbid", "telepathy", "--check"])).code).toBe(2);
+    expect((await cli(["review", "--max-risk", "extreme", "--check"])).code).toBe(2);
   });
 
   it("reports a repo with no commits instead of a raw git error", async () => {
