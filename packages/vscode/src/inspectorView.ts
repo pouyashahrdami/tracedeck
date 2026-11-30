@@ -102,6 +102,7 @@ export function renderHtml(
     display: flex; flex-direction: column; height: 100vh;
   }
   .mono { font-family: var(--vscode-editor-font-family); }
+  button, input, textarea, select { font-family: inherit; } /* webviews do not inherit the UI font on form controls by default */
   .num { font-variant-numeric: tabular-nums; }
   .toolbar {
     display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
@@ -111,7 +112,7 @@ export function renderHtml(
   .btn {
     display: inline-flex; align-items: center; gap: 5px;
     background: var(--bg); color: var(--fg); border: 1px solid var(--border);
-    border-radius: 4px; padding: 4px 9px; cursor: pointer; font-size: 11px;
+    border-radius: 4px; padding: 4px 9px; cursor: pointer; font-size: calc(var(--vscode-font-size) * 0.846);
   }
   .btn:hover:not(:disabled) { border-color: var(--link); }
   .btn:disabled { opacity: 0.35; cursor: default; }
@@ -121,7 +122,7 @@ export function renderHtml(
   .spacer { flex: 1; }
   .pill {
     display: inline-flex; align-items: center; gap: 4px;
-    padding: 2px 7px; border-radius: 4px; font-size: 10px; font-weight: 700;
+    padding: 2px 7px; border-radius: 4px; font-size: calc(var(--vscode-font-size) * 0.769); font-weight: 700;
     letter-spacing: 0.4px; border: 1px solid var(--border);
   }
   .pill.high { color: var(--high); border-color: rgba(229, 83, 75, 0.4); background: rgba(229, 83, 75, 0.1); }
@@ -131,24 +132,24 @@ export function renderHtml(
   .pill.fresh { color: var(--low); border-color: rgba(63, 185, 80, 0.35); background: rgba(63, 185, 80, 0.08); }
   .scroll { flex: 1; overflow-y: auto; padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 14px; }
   .loc-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-  .loc { color: var(--muted); cursor: pointer; font-size: 11px; text-decoration: none; }
+  .loc { color: var(--muted); cursor: pointer; font-size: calc(var(--vscode-font-size) * 0.846); text-decoration: none; }
   .loc:hover { color: var(--link); text-decoration: underline; }
-  .meta-strip { font-size: 11px; color: var(--muted); }
-  .header h1 { margin: 4px 0 0; font-size: 17px; font-weight: 600; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .meta-strip { font-size: calc(var(--vscode-font-size) * 0.846); color: var(--muted); }
+  .header h1 { margin: 4px 0 0; font-size: calc(var(--vscode-font-size) * 1.308); font-weight: 600; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
   .sig-block {
     margin-top: 6px; padding: 6px 9px; border-radius: 4px;
     background: var(--badge-bg); border: 1px solid var(--border);
-    font-size: 12px; color: var(--fg); overflow-x: auto; white-space: nowrap;
+    font-size: calc(var(--vscode-font-size) * 0.923); color: var(--fg); overflow-x: auto; white-space: nowrap;
   }
   .dec-row { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 5px; }
   .tag {
-    display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 3px;
+    display: inline-block; font-size: calc(var(--vscode-font-size) * 0.769); padding: 1px 6px; border-radius: 3px;
     background: var(--badge-bg); color: var(--muted); border: 1px solid var(--border);
   }
-  .summary { margin: 10px 0 0; font-size: 13.5px; line-height: 1.55; }
+  .summary { margin: 10px 0 0; font-size: calc(var(--vscode-font-size) * 1.038); line-height: 1.55; }
   .effects-row { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 8px; }
   .effect-pill {
-    font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 3px;
+    font-size: calc(var(--vscode-font-size) * 0.769); font-weight: 600; padding: 2px 7px; border-radius: 3px;
     background: var(--badge-bg); color: var(--fg); border: 1px solid var(--border);
   }
   .section {
@@ -157,7 +158,7 @@ export function renderHtml(
   }
   .section-head {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
-    margin-bottom: 9px; font-size: 10px; text-transform: uppercase;
+    margin-bottom: 9px; font-size: calc(var(--vscode-font-size) * 0.769); text-transform: uppercase;
     letter-spacing: 0.07em; color: var(--muted); font-weight: 700;
   }
   .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
@@ -170,7 +171,7 @@ export function renderHtml(
   .graph-stage { transform-origin: 0 0; display: inline-block; }
   .graph-tooltip {
     position: absolute; left: 8px; bottom: 8px; max-width: 75%;
-    padding: 5px 8px; border-radius: 4px; font-size: 11px; line-height: 1.35;
+    padding: 5px 8px; border-radius: 4px; font-size: calc(var(--vscode-font-size) * 0.846); line-height: 1.35;
     background: var(--panel); border: 1px solid var(--border); color: var(--fg);
     pointer-events: none; opacity: 0; transition: opacity 0.12s;
   }
@@ -181,15 +182,15 @@ export function renderHtml(
   .node:hover rect.card-bg, .node.hl rect.card-bg { stroke: var(--link); }
   .node.dim { opacity: 0.25; }
   .node text { fill: var(--fg); font-family: var(--vscode-font-family); }
-  .node .sub { fill: var(--muted); font-size: 10px; }
+  .node .sub { fill: var(--muted); font-size: calc(var(--vscode-font-size) * 0.769); }
   .edge { fill: none; stroke: var(--border); stroke-width: 1.4; transition: opacity 0.12s, stroke 0.12s; }
   .edge.hl { stroke: var(--link); stroke-width: 2; }
   .edge.dim { opacity: 0.18; }
   .io-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
-  .io-item { padding: 6px 8px; border-radius: 4px; background: var(--bg); border: 1px solid var(--border); font-size: 12px; }
+  .io-item { padding: 6px 8px; border-radius: 4px; background: var(--bg); border: 1px solid var(--border); font-size: calc(var(--vscode-font-size) * 0.923); }
   .io-item code { font-family: var(--vscode-editor-font-family); font-weight: 600; }
-  .io-src { color: var(--muted); font-size: 11px; margin-left: 6px; }
-  .bullets { margin: 0; padding-left: 18px; line-height: 1.5; font-size: 12.5px; }
+  .io-src { color: var(--muted); font-size: calc(var(--vscode-font-size) * 0.846); margin-left: 6px; }
+  .bullets { margin: 0; padding-left: 18px; line-height: 1.5; font-size: calc(var(--vscode-font-size) * 0.962); }
   .rel-btn, .sym-link {
     background: none; border: none; padding: 0; color: var(--link);
     cursor: pointer; font-family: var(--vscode-editor-font-family); font-size: inherit; text-align: left;
@@ -200,7 +201,7 @@ export function renderHtml(
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
     padding: 7px 11px; border-radius: 5px;
     border: 1px solid rgba(210, 153, 34, 0.45); background: rgba(210, 153, 34, 0.1);
-    font-size: 12px;
+    font-size: calc(var(--vscode-font-size) * 0.923);
   }
   details.section summary { cursor: pointer; list-style: none; margin-bottom: 0; }
   details.section[open] summary { margin-bottom: 9px; }
@@ -211,10 +212,10 @@ export function renderHtml(
   }
   .flow-step.hidden { display: none; }
   .flow-step:hover { border-left-color: var(--link); }
-  .flow-toggle { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 11px; width: 16px; padding: 0; }
-  .flow-jump { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 11px; padding: 1px 4px; border-radius: 3px; }
+  .flow-toggle { background: none; border: none; color: var(--muted); cursor: pointer; font-size: calc(var(--vscode-font-size) * 0.846); width: 16px; padding: 0; }
+  .flow-jump { background: none; border: none; color: var(--muted); cursor: pointer; font-size: calc(var(--vscode-font-size) * 0.846); padding: 1px 4px; border-radius: 3px; }
   .flow-jump:hover { color: var(--fg); background: rgba(128,128,128,0.16); }
-  .empty { font-size: 12px; color: var(--muted); padding: 8px 0; }
+  .empty { font-size: calc(var(--vscode-font-size) * 0.923); color: var(--muted); padding: 8px 0; }
   .talk {
     border-top: 1px solid var(--border); background: var(--panel);
     padding: 9px 14px; display: flex; flex-direction: column; gap: 7px;
@@ -222,13 +223,13 @@ export function renderHtml(
   .chips { display: flex; gap: 5px; flex-wrap: wrap; }
   .chip {
     background: var(--bg); color: var(--muted); border: 1px solid var(--border);
-    border-radius: 4px; padding: 3px 8px; font-size: 11px; cursor: pointer;
+    border-radius: 4px; padding: 3px 8px; font-size: calc(var(--vscode-font-size) * 0.846); cursor: pointer;
   }
   .chip:hover { color: var(--fg); border-color: var(--link); }
   .talk-row { display: flex; gap: 7px; }
   .talk-row input {
     flex: 1; background: var(--input-bg); color: var(--input-fg);
-    border: 1px solid var(--input-border); border-radius: 4px; padding: 5px 9px; font-size: 12px;
+    border: 1px solid var(--input-border); border-radius: 4px; padding: 5px 9px; font-size: calc(var(--vscode-font-size) * 0.923);
   }
 </style>
 </head>
@@ -333,17 +334,17 @@ export function renderHtml(
             <div class="grid2">
               <div>
                 <div class="meta-strip" style="margin-bottom:4px;font-weight:600">Purpose</div>
-                <div style="font-size:12.5px;line-height:1.5">${linkify(card.purpose)}</div>
+                <div style="font-size:calc(var(--vscode-font-size) * 0.962);line-height:1.5">${linkify(card.purpose)}</div>
               </div>
               <div>
                 <div class="meta-strip" style="margin-bottom:4px;font-weight:600">Problem Solved</div>
-                <div style="font-size:12.5px;line-height:1.5">${linkify(card.problemSolved)}</div>
+                <div style="font-size:calc(var(--vscode-font-size) * 0.962);line-height:1.5">${linkify(card.problemSolved)}</div>
               </div>
             </div>
           </details>
           <details class="section">
             <summary class="section-head"><span>Criticality Reasoning</span><span class="num">Confidence ${Math.round(card.confidence * 100)}%</span></summary>
-            <div style="font-size:12.5px;line-height:1.5">${linkify(card.criticalityReason)}</div>
+            <div style="font-size:calc(var(--vscode-font-size) * 0.962);line-height:1.5">${linkify(card.criticalityReason)}</div>
           </details>
           ${
             card.relations.length
@@ -807,7 +808,7 @@ function renderFlowHtml(flow: FlowTrace, getCard: (u: Unit) => CardHit | undefin
       ${
         missingCount > 0
           ? `<button class="btn primary" id="explainMissingFlow">Explain Missing (${missingCount})</button>`
-          : `<span style="font-size:11px;color:var(--low)">All steps explained</span>`
+          : `<span style="font-size:calc(var(--vscode-font-size) * 0.846);color:var(--low)">All steps explained</span>`
       }
     </div>
   </div>`;
@@ -830,12 +831,12 @@ function renderFlowHtml(flow: FlowTrace, getCard: (u: Unit) => CardHit | undefin
         ? `<button class="flow-toggle" data-idx="${i}" title="Collapse/expand branch">▾</button>`
         : `<span style="width:16px;display:inline-block"></span>`;
       const summary = card
-        ? `<div style="font-size:11.5px;color:var(--muted);margin-top:2px;margin-left:34px">${esc(card.summary)}</div>`
+        ? `<div style="font-size:calc(var(--vscode-font-size) * 0.885);color:var(--muted);margin-top:2px;margin-left:34px">${esc(card.summary)}</div>`
         : "";
       return `<div class="flow-step" data-idx="${i}" data-depth="${step.depth}" data-has-eff="${hasEff ? "1" : "0"}" data-warn="${isWarn ? "1" : "0"}" style="margin-left:${step.depth * 18}px">
         <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
           ${toggle}
-          <span class="num" style="font-size:10px;color:var(--muted);min-width:16px">${i + 1}.</span>
+          <span class="num" style="font-size:calc(var(--vscode-font-size) * 0.769);color:var(--muted);min-width:16px">${i + 1}.</span>
           <button class="rel-btn" data-unit-id="${esc(step.unit.id)}">${esc(step.unit.qualifiedName)}</button>
           <span class="meta-strip">${esc(path.basename(step.unit.path))}:${step.unit.startLine + 1}</span>
           <button class="flow-jump" data-jump-unit="${esc(step.unit.id)}" title="Jump to source without leaving flow">↗</button>

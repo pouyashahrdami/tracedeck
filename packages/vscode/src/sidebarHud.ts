@@ -503,83 +503,84 @@ function wrapHtml(body: string): string {
   * { box-sizing: border-box; }
   body { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); padding: 10px 10px 16px; margin: 0; }
   .mono { font-family: var(--vscode-editor-font-family); }
+  button, input, textarea, select { font-family: inherit; } /* webviews do not inherit the UI font on form controls by default */
   .bold { font-weight: 600; }
   .num { font-variant-numeric: tabular-nums; }
   .hidden { display: none !important; }
   .header { padding-bottom: 10px; border-bottom: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.2)); }
   .row-between { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-  .cov-text { font-size: 12px; }
-  .cov-pct { color: var(--vscode-descriptionForeground); font-size: 11px; }
+  .cov-text { font-size: calc(var(--vscode-font-size) * 0.923); }
+  .cov-pct { color: var(--vscode-descriptionForeground); font-size: calc(var(--vscode-font-size) * 0.846); }
   .bar { height: 3px; background: var(--vscode-editorWidget-border, rgba(128,128,128,0.2)); border-radius: 2px; overflow: hidden; display: flex; margin: 6px 0 8px; }
   .bar-ok { background: var(--vscode-testing-iconPassed); height: 100%; }
   .bar-stale { background: var(--vscode-editorWarning-foreground); height: 100%; }
   .search-box { position: relative; display: flex; align-items: center; margin-bottom: 7px; }
   .search-icon { position: absolute; left: 8px; color: var(--vscode-descriptionForeground); display: inline-flex; pointer-events: none; }
-  #hudSearch { width: 100%; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, rgba(128,128,128,0.28)); border-radius: 4px; padding: 4px 24px 4px 26px; font-size: 12px; outline: none; }
+  #hudSearch { width: 100%; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, rgba(128,128,128,0.28)); border-radius: 4px; padding: 4px 24px 4px 26px; font-size: calc(var(--vscode-font-size) * 0.923); outline: none; }
   #hudSearch:focus { border-color: var(--vscode-focusBorder); }
-  .clear-btn { position: absolute; right: 5px; background: none; border: none; color: var(--vscode-descriptionForeground); cursor: pointer; font-size: 14px; line-height: 1; padding: 2px 4px; }
+  .clear-btn { position: absolute; right: 5px; background: none; border: none; color: var(--vscode-descriptionForeground); cursor: pointer; font-size: calc(var(--vscode-font-size) * 1.077); line-height: 1; padding: 2px 4px; }
   .filters, .pills, .actions, .tabs { display: flex; flex-wrap: wrap; gap: 4px; }
-  .chip, .pill, .link-chip { background: var(--vscode-editorWidget-background); color: var(--vscode-foreground); border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.25)); border-radius: 4px; padding: 2px 7px; font-size: 11px; cursor: pointer; }
+  .chip, .pill, .link-chip { background: var(--vscode-editorWidget-background); color: var(--vscode-foreground); border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.25)); border-radius: 4px; padding: 2px 7px; font-size: calc(var(--vscode-font-size) * 0.846); cursor: pointer; }
   .chip:hover, .pill:hover, .link-chip:hover { border-color: var(--vscode-focusBorder); }
   .chip.active { border-color: var(--vscode-focusBorder); background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
   .section { margin-top: 12px; }
-  .section-head { display: flex; align-items: center; justify-content: space-between; font-size: 10px; font-weight: 600; letter-spacing: 0.6px; color: var(--vscode-descriptionForeground); margin-bottom: 6px; }
-  .sub-label { font-size: 10px; font-weight: 600; letter-spacing: 0.5px; color: var(--vscode-descriptionForeground); margin-bottom: 5px; }
+  .section-head { display: flex; align-items: center; justify-content: space-between; font-size: calc(var(--vscode-font-size) * 0.769); font-weight: 600; letter-spacing: 0.6px; color: var(--vscode-descriptionForeground); margin-bottom: 6px; }
+  .sub-label { font-size: calc(var(--vscode-font-size) * 0.769); font-weight: 600; letter-spacing: 0.5px; color: var(--vscode-descriptionForeground); margin-bottom: 5px; }
   .folder-strip { margin-top: 10px; padding: 6px 8px; border-left: 2px solid var(--vscode-panel-border, rgba(128,128,128,0.35)); background: rgba(128,128,128,0.05); border-radius: 0 4px 4px 0; }
-  .folder-name { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--vscode-descriptionForeground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .folder-role { font-size: 11px; margin-top: 3px; line-height: 1.35; }
+  .folder-name { display: inline-flex; align-items: center; gap: 5px; font-size: calc(var(--vscode-font-size) * 0.846); color: var(--vscode-descriptionForeground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .folder-role { font-size: calc(var(--vscode-font-size) * 0.846); margin-top: 3px; line-height: 1.35; }
   .focus-card { padding: 8px 9px; border-radius: 4px; background: var(--vscode-editorWidget-background); border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.22)); border-left-width: 3px; }
   .crit-high-border { border-left-color: var(--vscode-charts-red, #e5534b) !important; }
   .crit-med-border { border-left-color: var(--vscode-charts-yellow, #d29922) !important; }
   .crit-low-border { border-left-color: var(--vscode-testing-iconPassed, #3fb950) !important; }
-  .fn-title { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sig-line { font-size: 11px; color: var(--vscode-descriptionForeground); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .crit { font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 3px; letter-spacing: 0.4px; }
+  .fn-title { font-size: calc(var(--vscode-font-size) * 1); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sig-line { font-size: calc(var(--vscode-font-size) * 0.846); color: var(--vscode-descriptionForeground); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .crit { font-size: calc(var(--vscode-font-size) * 0.692); font-weight: 700; padding: 1px 5px; border-radius: 3px; letter-spacing: 0.4px; }
   .crit-high { background: rgba(240, 80, 80, 0.16); color: var(--vscode-errorForeground); }
   .crit-med { background: rgba(235, 180, 50, 0.16); color: var(--vscode-editorWarning-foreground); }
   .crit-low { background: rgba(80, 190, 120, 0.16); color: var(--vscode-testing-iconPassed); }
-  .badge-warn { font-size: 10px; padding: 1px 5px; border-radius: 3px; background: rgba(235, 180, 50, 0.16); color: var(--vscode-editorWarning-foreground); }
-  .badge-ok { font-size: 10px; padding: 1px 5px; border-radius: 3px; background: rgba(80, 190, 120, 0.14); color: var(--vscode-testing-iconPassed); }
-  .summary { margin: 7px 0; line-height: 1.45; font-size: 12px; }
-  .gotcha { font-size: 11px; margin: 6px 0; padding: 5px 7px; border-left: 2px solid var(--vscode-editorWarning-foreground); background: var(--vscode-textBlockQuote-background); }
-  .tag { font-size: 10px; padding: 1px 5px; border-radius: 3px; background: var(--vscode-textCodeBlock-background); color: var(--vscode-descriptionForeground); }
+  .badge-warn { font-size: calc(var(--vscode-font-size) * 0.769); padding: 1px 5px; border-radius: 3px; background: rgba(235, 180, 50, 0.16); color: var(--vscode-editorWarning-foreground); }
+  .badge-ok { font-size: calc(var(--vscode-font-size) * 0.769); padding: 1px 5px; border-radius: 3px; background: rgba(80, 190, 120, 0.14); color: var(--vscode-testing-iconPassed); }
+  .summary { margin: 7px 0; line-height: 1.45; font-size: calc(var(--vscode-font-size) * 0.923); }
+  .gotcha { font-size: calc(var(--vscode-font-size) * 0.846); margin: 6px 0; padding: 5px 7px; border-left: 2px solid var(--vscode-editorWarning-foreground); background: var(--vscode-textBlockQuote-background); }
+  .tag { font-size: calc(var(--vscode-font-size) * 0.769); padding: 1px 5px; border-radius: 3px; background: var(--vscode-textCodeBlock-background); color: var(--vscode-descriptionForeground); }
   .rel-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
-  .rel-label { font-size: 10px; color: var(--vscode-descriptionForeground); min-width: 36px; }
+  .rel-label { font-size: calc(var(--vscode-font-size) * 0.769); color: var(--vscode-descriptionForeground); min-width: 36px; }
   .actions { margin-top: 9px; gap: 5px; }
-  .btn { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.28)); background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); padding: 4px 8px; border-radius: 4px; font-size: 11px; cursor: pointer; }
+  .btn { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.28)); background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); padding: 4px 8px; border-radius: 4px; font-size: calc(var(--vscode-font-size) * 0.846); cursor: pointer; }
   .btn.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border-color: transparent; }
   .btn.warn { background: var(--vscode-editorWarning-foreground); color: #111; border-color: transparent; }
-  .text-btn { display: inline-flex; align-items: center; gap: 4px; background: none; border: none; color: var(--vscode-textLink-foreground); font-size: 11px; cursor: pointer; padding: 0; }
+  .text-btn { display: inline-flex; align-items: center; gap: 4px; background: none; border: none; color: var(--vscode-textLink-foreground); font-size: calc(var(--vscode-font-size) * 0.846); cursor: pointer; padding: 0; }
   .text-btn:hover { text-decoration: underline; }
   .tabs { border-bottom: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.22)); margin-bottom: 8px; gap: 12px; }
-  .tab { background: none; border: none; border-bottom: 2px solid transparent; color: var(--vscode-descriptionForeground); padding: 5px 0; font-size: 12px; cursor: pointer; }
+  .tab { background: none; border: none; border-bottom: 2px solid transparent; color: var(--vscode-descriptionForeground); padding: 5px 0; font-size: calc(var(--vscode-font-size) * 0.923); cursor: pointer; }
   .tab.active { color: var(--vscode-foreground); border-bottom-color: var(--vscode-focusBorder); font-weight: 600; }
   .list, .mini-list { display: flex; flex-direction: column; gap: 4px; }
   .list-row { padding: 6px 8px; border-radius: 4px; border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.16)); border-left-width: 2px; background: rgba(128,128,128,0.03); }
   .list-row:hover { background: var(--vscode-list-hoverBackground); }
-  .sym-btn { background: none; border: none; color: var(--vscode-foreground); padding: 0; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; text-align: left; min-width: 0; overflow: hidden; }
+  .sym-btn { background: none; border: none; color: var(--vscode-foreground); padding: 0; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: calc(var(--vscode-font-size) * 0.923); text-align: left; min-width: 0; overflow: hidden; }
   .sym-btn:hover { color: var(--vscode-textLink-foreground); }
   .status-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
   .dot-ok { background: var(--vscode-testing-iconPassed, #3fb950); }
   .dot-stale { background: var(--vscode-editorWarning-foreground, #d29922); }
   .dot-none { border: 1.5px solid var(--vscode-descriptionForeground); }
   .row-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
-  .meta-num { font-size: 10px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .row-sub { font-size: 10px; color: var(--vscode-descriptionForeground); margin-top: 2px; }
-  .row-sum { font-size: 11px; margin-top: 3px; line-height: 1.35; color: var(--vscode-foreground); opacity: 0.9; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .meta-num { font-size: calc(var(--vscode-font-size) * 0.769); color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .row-sub { font-size: calc(var(--vscode-font-size) * 0.769); color: var(--vscode-descriptionForeground); margin-top: 2px; }
+  .row-sum { font-size: calc(var(--vscode-font-size) * 0.846); margin-top: 3px; line-height: 1.35; color: var(--vscode-foreground); opacity: 0.9; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .icon-btn { background: none; border: none; color: var(--vscode-descriptionForeground); cursor: pointer; display: inline-flex; align-items: center; padding: 2px; border-radius: 3px; }
   .icon-btn:hover { color: var(--vscode-foreground); background: rgba(128,128,128,0.16); }
-  .mini-row { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-left: 2px solid transparent; border-radius: 3px; cursor: pointer; font-size: 11px; }
+  .mini-row { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-left: 2px solid transparent; border-radius: 3px; cursor: pointer; font-size: calc(var(--vscode-font-size) * 0.846); }
   .mini-row:hover { background: var(--vscode-list-hoverBackground); }
   .mini-name { font-weight: 600; white-space: nowrap; }
   .mini-sum { color: var(--vscode-descriptionForeground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .effect-group { margin-bottom: 6px; border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.18)); border-radius: 4px; padding: 5px 7px; }
-  .effect-head { display: flex; align-items: center; justify-content: space-between; cursor: pointer; font-size: 11px; font-weight: 600; list-style: none; }
+  .effect-head { display: flex; align-items: center; justify-content: space-between; cursor: pointer; font-size: calc(var(--vscode-font-size) * 0.846); font-weight: 600; list-style: none; }
   .onboard { padding: 12px; border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.25)); border-radius: 6px; }
-  .onboard-title { font-weight: 700; font-size: 14px; margin-bottom: 6px; }
-  .empty-state { font-size: 11px; color: var(--vscode-descriptionForeground); padding: 8px 0; }
+  .onboard-title { font-weight: 700; font-size: calc(var(--vscode-font-size) * 1.077); margin-bottom: 6px; }
+  .empty-state { font-size: calc(var(--vscode-font-size) * 0.846); color: var(--vscode-descriptionForeground); padding: 8px 0; }
   .muted { color: var(--vscode-descriptionForeground); }
-  .small { font-size: 11px; }
+  .small { font-size: calc(var(--vscode-font-size) * 0.846); }
   .mt6 { margin-top: 6px; }
   .mt10 { margin-top: 10px; }
   button:focus-visible, input:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
