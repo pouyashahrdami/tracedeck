@@ -1,0 +1,237 @@
+import * as vscode from "vscode";
+import path from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import {
+  rankHubs, parseCard, blastRadius, formatBlastMarkdown, buildTourMarkdown,
+  parseDiffRanges, buildReviewMarkdown, buildFolderPrompt,
+  type Unit, type Graph, type CardStore, type FolderStore,
+} from "../../engine/src/index.ts";
+import { SKILL_MD, SETUP_PROMPT, AGENT_POINTER_MARKER, AGENT_POINTER_SNIPPET } from "./skill.ts";
+import { dispatchPromptToAi, pickAiTarget } from "./aiRouter.ts";
+import type { InspectorController } from "./inspector.ts";
+import { ExplorerProvider, FileNode, FolderNode, UnitNode, type ExplorerFilter } from "./sidebar.ts";
+
+const git = promisify(execFile);
+
+/** Everything the commands need from activate(); state is read through getters because it is reassigned on reindex. */
+export interface CommandDeps {
+  root: vscode.Uri;
+  dir: string;
+  store: CardStore;
+  folderStore: FolderStore;
+  explorer: ExplorerProvider;
+  units(): Unit[];
+  graph(): Graph;
+  lastPrompt(): string;
+  setLastPrompt(p: string): void;
+  enable(): Promise<boolean>;
+  ensureIndex(): Promise<void>;
+  reindex(): Promise<void>;
+  pickUnit(arg?: string | UnitNode): Promise<Unit | undefined>;
+  promptFor(u: Unit): { system: string; user: string; outPath: string };
+  dispatchBatchPrompt(pending: Unit[], heading: string): Promise<void>;
+  openMarkdown(content: string): Promise<void>;
+  applyFilter(f: ExplorerFilter): void;
+  jumpToUnit(u: Unit): void;
+  recordTrail(u: Unit): void;
+  revealUnit(u: Unit): Promise<void>;
+  notifyChange(): void;
+  nonClassUnits(): Unit[];
+  inspector: InspectorController;
+}
+
+export function registerCommands(d: CommandDeps): vscode.Disposable[] {
+  const { root, dir, store, explorer, inspector, enable, ensureIndex, pickUnit, promptFor, dispatchBatchPrompt, openMarkdown, applyFilter, jumpToUnit, recordTrail, revealUnit, notifyChange, nonClassUnits } = d;
+  return [
+    vscode.commands.registerCommand("tracedeck.enable", enable),
+
+    vscode.commands.registerCommand("tracedeck.inspect", async (arg?: string | UnitNode) => {
+      if (!(await enable())) return;
+      const unit = await pickUnit(arg);
+      if (!unit) return void vscode.window.showWarningMessage("TraceDeck: put the cursor inside a function.");
+      recordTrail(unit);
+      void revealUnit(unit);
+      inspector.open(unit.id);
+    }),
+
+    vscode.commands.registerCommand("tracedeck.ask", async (arg?: string | UnitNode) => {
+      if (!(await enable())) return;
+      const unit = await pickUnit(arg);
+      if (!unit) return void vscode.window.showWarningMessage("TraceDeck: put the cursor inside a function.");
+      const p = promptFor(unit);
+      const prompt = `${p.system}\n\n${p.user}`;
+      d.setLastPrompt(prompt);
+      await dispatchPromptToAi(prompt, p.outPath);
+    }),
+
+    vscode.commands.registerCommand("tracedeck.explainFile", async (node?: FileNode | string) => {
+      if (!(await enable())) return;
+      await ensureIndex();
+      const targetPath =
+        node instanceof FileNode
+          ? node.group.path
+          : typeof node === "string"
+            ? node
+            : vscode.window.activeTextEditor
+              ? path.relative(root.fsPath, vscode.window.activeTextEditor.document.uri.fsPath)
+              : undefined;
+      if (!targetPath) return;
+      const pending = d.units().filter((u) => u.path === targetPath && u.kind !== "class" && store.get(u)?.status !== "fresh");
+      if (pending.length === 0) {
+        return void vscode.window.showInformationMessage(`TraceDeck: all functions in ${path.basename(targetPath)} already have fresh cards.`);
+      }
+      await dispatchBatchPrompt(pending, `Explain each of these ${pending.length} functions in ${targetPath}, writing one JSON card per path:`);
+    }),
+
+    vscode.commands.registerCommand("tracedeck.explainFolder", async (node?: FolderNode | string) => {
+      if (!(await enable())) return;
+      await ensureIndex();
+      const targetFolder =
+        node instanceof FolderNode
+          ? node.folder.path
+          : typeof node === "string"
+            ? node
+            : vscode.window.activeTextEditor
+              ? path.posix.dirname(path.relative(root.fsPath, vscode.window.activeTextEditor.document.uri.fsPath).replace(/\\/g, "/"))
+              : undefined;
+      if (!targetFolder || targetFolder === ".") return;
+      const summaries = new Map<string, string>();
+      for (const u of d.units()) {
+        const hit = store.get(u);
+        if (hit) summaries.set(u.id, hit.card.summary);
+      }
+      const { prompt } = buildFolderPrompt(targetFolder, d.units(), d.graph(), summaries);
+      mkdirSync(path.join(dir, "inbox"), { recursive: true });
+      d.setLastPrompt(prompt);
+      await dispatchPromptToAi(prompt);
+    }),
+
+    vscode.commands.registerCommand("tracedeck.explainTopHubs", async () => {
+      if (!(await enable())) return;
+      await ensureIndex();
+      const pending = rankHubs(d.graph(), 12)
+        .map((h) => h.unit)
+        .filter((u) => store.get(u)?.status !== "fresh")
+        .slice(0, 5);
+      if (pending.length === 0) {
+        return void vscode.window.showInformationMessage("TraceDeck: all top hubs already have fresh cards.");
+      }
+      await dispatchBatchPrompt(pending, `Explain each of these ${pending.length} architectural hub functions, writing one JSON card per path:`);
+    }),
+
+    vscode.commands.registerCommand("tracedeck.search", async () => {
+      if (!(await enable())) return;
+      await ensureIndex();
+      const items = nonClassUnits().map((u) => ({ label: u.qualifiedName, description: `${u.path}:${u.startLine + 1}`, unit: u }));
+      if (items.length === 0) return void vscode.window.showInformationMessage("TraceDeck: no indexed functions yet.");
+      const pick = await vscode.window.showQuickPick(items, { placeHolder: "Search functions by name or path", matchOnDescription: true });
+      if (pick) jumpToUnit(pick.unit);
+    }),
+
+    vscode.commands.registerCommand("tracedeck.blastRadius", async (arg?: string | UnitNode) => {
+      if (!(await enable())) return;
+      const unit = await pickUnit(arg);
+      if (!unit) return void vscode.window.showWarningMessage("TraceDeck: put the cursor inside a function.");
+      const r = blastRadius(unit.id, d.graph());
+      if (r) await openMarkdown(formatBlastMarkdown(r));
+    }),
+
+    vscode.commands.registerCommand("tracedeck.reviewChanges", async () => {
+      if (!(await enable())) return;
+      await ensureIndex();
+      let diff: string;
+      try {
+        diff = (await git("git", ["diff", "-U0", "--relative", "--no-color", "--no-ext-diff", "HEAD"], { cwd: root.fsPath, maxBuffer: 32 * 1024 * 1024 })).stdout;
+      } catch (err) {
+        return void vscode.window.showErrorMessage(`TraceDeck: git diff failed (${err instanceof Error ? err.message : err}).`);
+      }
+      if (!diff.trim()) return void vscode.window.showInformationMessage("TraceDeck: no uncommitted changes against HEAD.");
+      await openMarkdown(buildReviewMarkdown(d.units(), d.graph(), parseDiffRanges(diff)));
+    }),
+
+    vscode.commands.registerCommand("tracedeck.tour", async () => {
+      if (!(await enable())) return;
+      await ensureIndex();
+      await openMarkdown(buildTourMarkdown(d.graph(), d.units(), (u) => store.get(u)?.card.summary));
+    }),
+
+    vscode.commands.registerCommand("tracedeck.openChat", async () => {
+      const last = d.lastPrompt();
+      if (!last) return void vscode.window.showWarningMessage("TraceDeck: run Ask AI first.");
+      await dispatchPromptToAi(last);
+    }),
+
+    vscode.commands.registerCommand("tracedeck.pickAiTarget", async () => {
+      await pickAiTarget();
+    }),
+
+    vscode.commands.registerCommand("tracedeck.filterExplorer", async () => {
+      const current = explorer.getFilter();
+      const items: Array<vscode.QuickPickItem & { filter: ExplorerFilter }> = [
+        { label: "All d.units()", description: current === "all" ? "Current" : undefined, filter: "all" },
+        { label: "Explained", description: current === "explained" ? "Current" : undefined, filter: "explained" },
+        { label: "Stale (code changed)", description: current === "stale" ? "Current" : undefined, filter: "stale" },
+        { label: "Unexplained", description: current === "unexplained" ? "Current" : undefined, filter: "unexplained" },
+      ];
+      const pick = await vscode.window.showQuickPick(items, { placeHolder: "Filter Codebase Explorer" });
+      if (pick) applyFilter(pick.filter);
+    }),
+
+    vscode.commands.registerCommand("tracedeck.refreshSidebar", async () => {
+      if (!(await enable())) return;
+      await d.reindex();
+    }),
+
+    vscode.commands.registerCommand("tracedeck.paste", async (arg?: string) => {
+      const unit = await pickUnit(typeof arg === "string" ? arg : undefined);
+      if (!unit) return void vscode.window.showWarningMessage("TraceDeck: put the cursor inside a function.");
+      let raw = await vscode.env.clipboard.readText();
+      let parsed = parseCard(raw);
+      if (!parsed.ok) {
+        raw = (await vscode.window.showInputBox({ prompt: `Clipboard is not a valid card (${parsed.error}). Paste the JSON here`, ignoreFocusOut: true })) ?? "";
+        parsed = parseCard(raw);
+      }
+      if (!parsed.ok) return void vscode.window.showErrorMessage(`TraceDeck: invalid card: ${parsed.error}`);
+      const known = new Set(d.units().map((u) => u.id));
+      store.put(unit, { ...parsed.card, relations: parsed.card.relations.filter((r) => known.has(r.unit)) }, { model: "pasted" });
+      notifyChange();
+      void vscode.window.showInformationMessage(`TraceDeck: saved card for ${unit.name}.`);
+    }),
+
+    vscode.commands.registerCommand("tracedeck.installSkill", async () => {
+      const enc = new TextEncoder();
+      for (const base of [".claude/skills/tracedeck", ".agents/skills/tracedeck"]) {
+        await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(root, base, "SKILL.md"), enc.encode(SKILL_MD));
+      }
+      const mdTargets = ["AGENTS.md", "CLAUDE.md"].filter((f) => existsSync(path.join(root.fsPath, f)));
+      if (mdTargets.length) {
+        const choice = await vscode.window.showInformationMessage(
+          `TraceDeck skill added. Also add a 2-line pointer to ${mdTargets.join(" & ")}?`,
+          "Yes, add pointer",
+          "No thanks",
+        );
+        if (choice === "Yes, add pointer") {
+          for (const f of mdTargets) {
+            const full = path.join(root.fsPath, f);
+            const cur = readFileSync(full, "utf8");
+            if (!cur.includes(AGENT_POINTER_MARKER)) {
+              await vscode.workspace.fs.writeFile(
+                vscode.Uri.joinPath(root, f),
+                enc.encode(`${cur.trimEnd()}\n\n${AGENT_POINTER_SNIPPET}\n`),
+              );
+            }
+          }
+        }
+      } else {
+        void vscode.window.showInformationMessage("TraceDeck skill added to .claude/skills and .agents/skills in this project.");
+      }
+    }),
+
+    vscode.commands.registerCommand("tracedeck.copySetupPrompt", async () => {
+      await vscode.env.clipboard.writeText(SETUP_PROMPT);
+      void vscode.window.showInformationMessage("Setup prompt copied. Paste it into your AI chat.");
+    }),
+  ];
+}

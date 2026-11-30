@@ -1,20 +1,18 @@
 import * as vscode from "vscode";
 import path from "node:path";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { readFileSync, existsSync, mkdirSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import {
-  indexFile, buildGraph, rankHubs, computeSignals, scoreCriticality, packContext, buildPrompt, buildFollowUpPrompt,
-  parseCard, ingestInbox, unitKey, createCardStore, blastRadius, formatBlastMarkdown, buildTourMarkdown, parseDiffRanges, buildReviewMarkdown,
-  createFolderStore, ingestFolderInbox, buildFolderPrompt,
+  indexFile, buildGraph, computeSignals, scoreCriticality, packContext, buildPrompt, buildFollowUpPrompt,
+  ingestInbox, unitKey, createCardStore,
+  createFolderStore, ingestFolderInbox,
   type Unit, type Lang, type Graph, type Card, type CardStore, type FolderStore,
 } from "../../engine/src/index.ts";
-import { SKILL_MD, SETUP_PROMPT, AGENT_POINTER_MARKER, AGENT_POINTER_SNIPPET } from "./skill.ts";
 import { InspectorController, truncate } from "./inspector.ts";
-import { AI_TARGET_LABELS, dispatchPromptToAi, getConfiguredAiTarget, pickAiTarget } from "./aiRouter.ts";
-import { ExplorerProvider, FileNode, FolderNode, UnitNode, type ExplorerFilter } from "./sidebar.ts";
+import { AI_TARGET_LABELS, dispatchPromptToAi, getConfiguredAiTarget } from "./aiRouter.ts";
+import { ExplorerProvider, UnitNode, type ExplorerFilter } from "./sidebar.ts";
 import { findUnitAtCursor } from "./sidebarCore.ts";
 import { SidebarHudProvider } from "./sidebarHud.ts";
+import { registerCommands } from "./commands.ts";
 
 const LANG: Record<string, Lang> = {
   typescript: "typescript", typescriptreact: "tsx",
@@ -28,7 +26,6 @@ const EXT_LANG: Record<string, Lang> = {
 const IGNORE = "**/{node_modules,.git,dist,build,out,.next,coverage,target,vendor,.venv,venv,__pycache__,.tracedeck}/**";
 const GENERATED = /\.(d\.ts|min\.js)$/;
 const SECRET = /(^|\/)(\.env.*|.*\.(pem|key|p12)|.*secret.*|.*credential.*)$/i;
-const git = promisify(execFile);
 const CONSENT_KEY = "tracedeck.consent";
 const MAX_FILES = 2000;
 const MAX_FILE_BYTES = 500_000; // minified bundles and dumps are slow to parse and useless as cards
@@ -305,194 +302,19 @@ export function activate(ctx: vscode.ExtensionContext) {
   }
 
   ctx.subscriptions.push(
-    vscode.commands.registerCommand("tracedeck.enable", enable),
-
-    vscode.commands.registerCommand("tracedeck.inspect", async (arg?: string | UnitNode) => {
-      if (!(await enable())) return;
-      const unit = await pickUnit(arg);
-      if (!unit) return void vscode.window.showWarningMessage("TraceDeck: put the cursor inside a function.");
-      recordTrail(unit);
-      void revealUnit(unit);
-      inspector.open(unit.id);
+    ...registerCommands({
+      root, dir, store, folderStore, explorer, inspector,
+      units: () => units,
+      graph: () => graph,
+      lastPrompt: () => lastPrompt,
+      setLastPrompt: (p) => { lastPrompt = p; },
+      enable, ensureIndex,
+      reindex: () => (indexing = reindex()),
+      pickUnit, promptFor, dispatchBatchPrompt, openMarkdown, applyFilter, jumpToUnit, recordTrail, revealUnit, notifyChange, nonClassUnits,
     }),
+  );
 
-    vscode.commands.registerCommand("tracedeck.ask", async (arg?: string | UnitNode) => {
-      if (!(await enable())) return;
-      const unit = await pickUnit(arg);
-      if (!unit) return void vscode.window.showWarningMessage("TraceDeck: put the cursor inside a function.");
-      const p = promptFor(unit);
-      lastPrompt = `${p.system}\n\n${p.user}`;
-      await dispatchPromptToAi(lastPrompt, p.outPath);
-    }),
-
-    vscode.commands.registerCommand("tracedeck.explainFile", async (node?: FileNode | string) => {
-      if (!(await enable())) return;
-      await ensureIndex();
-      const targetPath =
-        node instanceof FileNode
-          ? node.group.path
-          : typeof node === "string"
-            ? node
-            : vscode.window.activeTextEditor
-              ? path.relative(root.fsPath, vscode.window.activeTextEditor.document.uri.fsPath)
-              : undefined;
-      if (!targetPath) return;
-      const pending = units.filter((u) => u.path === targetPath && u.kind !== "class" && store.get(u)?.status !== "fresh");
-      if (pending.length === 0) {
-        return void vscode.window.showInformationMessage(`TraceDeck: all functions in ${path.basename(targetPath)} already have fresh cards.`);
-      }
-      await dispatchBatchPrompt(pending, `Explain each of these ${pending.length} functions in ${targetPath}, writing one JSON card per path:`);
-    }),
-
-    vscode.commands.registerCommand("tracedeck.explainFolder", async (node?: FolderNode | string) => {
-      if (!(await enable())) return;
-      await ensureIndex();
-      const targetFolder =
-        node instanceof FolderNode
-          ? node.folder.path
-          : typeof node === "string"
-            ? node
-            : vscode.window.activeTextEditor
-              ? path.posix.dirname(path.relative(root.fsPath, vscode.window.activeTextEditor.document.uri.fsPath).replace(/\\/g, "/"))
-              : undefined;
-      if (!targetFolder || targetFolder === ".") return;
-      const summaries = new Map<string, string>();
-      for (const u of units) {
-        const hit = store.get(u);
-        if (hit) summaries.set(u.id, hit.card.summary);
-      }
-      const { prompt } = buildFolderPrompt(targetFolder, units, graph, summaries);
-      mkdirSync(path.join(dir, "inbox"), { recursive: true });
-      lastPrompt = prompt;
-      await dispatchPromptToAi(prompt);
-    }),
-
-    vscode.commands.registerCommand("tracedeck.explainTopHubs", async () => {
-      if (!(await enable())) return;
-      await ensureIndex();
-      const pending = rankHubs(graph, 12)
-        .map((h) => h.unit)
-        .filter((u) => store.get(u)?.status !== "fresh")
-        .slice(0, 5);
-      if (pending.length === 0) {
-        return void vscode.window.showInformationMessage("TraceDeck: all top hubs already have fresh cards.");
-      }
-      await dispatchBatchPrompt(pending, `Explain each of these ${pending.length} architectural hub functions, writing one JSON card per path:`);
-    }),
-
-    vscode.commands.registerCommand("tracedeck.search", async () => {
-      if (!(await enable())) return;
-      await ensureIndex();
-      const items = nonClassUnits().map((u) => ({ label: u.qualifiedName, description: `${u.path}:${u.startLine + 1}`, unit: u }));
-      if (items.length === 0) return void vscode.window.showInformationMessage("TraceDeck: no indexed functions yet.");
-      const pick = await vscode.window.showQuickPick(items, { placeHolder: "Search functions by name or path", matchOnDescription: true });
-      if (pick) jumpToUnit(pick.unit);
-    }),
-
-    vscode.commands.registerCommand("tracedeck.blastRadius", async (arg?: string | UnitNode) => {
-      if (!(await enable())) return;
-      const unit = await pickUnit(arg);
-      if (!unit) return void vscode.window.showWarningMessage("TraceDeck: put the cursor inside a function.");
-      const r = blastRadius(unit.id, graph);
-      if (r) await openMarkdown(formatBlastMarkdown(r));
-    }),
-
-    vscode.commands.registerCommand("tracedeck.reviewChanges", async () => {
-      if (!(await enable())) return;
-      await ensureIndex();
-      let diff: string;
-      try {
-        diff = (await git("git", ["diff", "-U0", "--relative", "--no-color", "--no-ext-diff", "HEAD"], { cwd: root.fsPath, maxBuffer: 32 * 1024 * 1024 })).stdout;
-      } catch (err) {
-        return void vscode.window.showErrorMessage(`TraceDeck: git diff failed (${err instanceof Error ? err.message : err}).`);
-      }
-      if (!diff.trim()) return void vscode.window.showInformationMessage("TraceDeck: no uncommitted changes against HEAD.");
-      await openMarkdown(buildReviewMarkdown(units, graph, parseDiffRanges(diff)));
-    }),
-
-    vscode.commands.registerCommand("tracedeck.tour", async () => {
-      if (!(await enable())) return;
-      await ensureIndex();
-      await openMarkdown(buildTourMarkdown(graph, units, (u) => store.get(u)?.card.summary));
-    }),
-
-    vscode.commands.registerCommand("tracedeck.openChat", async () => {
-      if (!lastPrompt) return void vscode.window.showWarningMessage("TraceDeck: run Ask AI first.");
-      await dispatchPromptToAi(lastPrompt);
-    }),
-
-    vscode.commands.registerCommand("tracedeck.pickAiTarget", async () => {
-      await pickAiTarget();
-    }),
-
-    vscode.commands.registerCommand("tracedeck.filterExplorer", async () => {
-      const current = explorer.getFilter();
-      const items: Array<vscode.QuickPickItem & { filter: ExplorerFilter }> = [
-        { label: "All units", description: current === "all" ? "Current" : undefined, filter: "all" },
-        { label: "Explained", description: current === "explained" ? "Current" : undefined, filter: "explained" },
-        { label: "Stale (code changed)", description: current === "stale" ? "Current" : undefined, filter: "stale" },
-        { label: "Unexplained", description: current === "unexplained" ? "Current" : undefined, filter: "unexplained" },
-      ];
-      const pick = await vscode.window.showQuickPick(items, { placeHolder: "Filter Codebase Explorer" });
-      if (pick) applyFilter(pick.filter);
-    }),
-
-    vscode.commands.registerCommand("tracedeck.refreshSidebar", async () => {
-      if (!(await enable())) return;
-      indexing = reindex();
-      await indexing;
-    }),
-
-    vscode.commands.registerCommand("tracedeck.paste", async (arg?: string) => {
-      const unit = await pickUnit(typeof arg === "string" ? arg : undefined);
-      if (!unit) return void vscode.window.showWarningMessage("TraceDeck: put the cursor inside a function.");
-      let raw = await vscode.env.clipboard.readText();
-      let parsed = parseCard(raw);
-      if (!parsed.ok) {
-        raw = (await vscode.window.showInputBox({ prompt: `Clipboard is not a valid card (${parsed.error}). Paste the JSON here`, ignoreFocusOut: true })) ?? "";
-        parsed = parseCard(raw);
-      }
-      if (!parsed.ok) return void vscode.window.showErrorMessage(`TraceDeck: invalid card: ${parsed.error}`);
-      const known = new Set(units.map((u) => u.id));
-      store.put(unit, { ...parsed.card, relations: parsed.card.relations.filter((r) => known.has(r.unit)) }, { model: "pasted" });
-      notifyChange();
-      void vscode.window.showInformationMessage(`TraceDeck: saved card for ${unit.name}.`);
-    }),
-
-    vscode.commands.registerCommand("tracedeck.installSkill", async () => {
-      const enc = new TextEncoder();
-      for (const base of [".claude/skills/tracedeck", ".agents/skills/tracedeck"]) {
-        await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(root, base, "SKILL.md"), enc.encode(SKILL_MD));
-      }
-      const mdTargets = ["AGENTS.md", "CLAUDE.md"].filter((f) => existsSync(path.join(root.fsPath, f)));
-      if (mdTargets.length) {
-        const choice = await vscode.window.showInformationMessage(
-          `TraceDeck skill added. Also add a 2-line pointer to ${mdTargets.join(" & ")}?`,
-          "Yes, add pointer",
-          "No thanks",
-        );
-        if (choice === "Yes, add pointer") {
-          for (const f of mdTargets) {
-            const full = path.join(root.fsPath, f);
-            const cur = readFileSync(full, "utf8");
-            if (!cur.includes(AGENT_POINTER_MARKER)) {
-              await vscode.workspace.fs.writeFile(
-                vscode.Uri.joinPath(root, f),
-                enc.encode(`${cur.trimEnd()}\n\n${AGENT_POINTER_SNIPPET}\n`),
-              );
-            }
-          }
-        }
-      } else {
-        void vscode.window.showInformationMessage("TraceDeck skill added to .claude/skills and .agents/skills in this project.");
-      }
-    }),
-
-    vscode.commands.registerCommand("tracedeck.copySetupPrompt", async () => {
-      await vscode.env.clipboard.writeText(SETUP_PROMPT);
-      void vscode.window.showInformationMessage("Setup prompt copied. Paste it into your AI chat.");
-    }),
-
+  ctx.subscriptions.push(
     vscode.languages.registerCodeLensProvider(Object.keys(LANG).map((language) => ({ language })), {
       onDidChangeCodeLenses: changed.event,
       async provideCodeLenses(doc) {
