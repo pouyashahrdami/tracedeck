@@ -5,6 +5,7 @@
     "test": "packages/engine/node_modules/.bin/vitest run --root packages/engine && packages/engine/node_modules/.bin/vitest run --root packages/vscode",
     "typecheck": "packages/engine/node_modules/.bin/tsc -p packages/engine --noEmit && packages/vscode/node_modules/.bin/tsc -p packages/vscode --noEmit",
     "build": "npm --prefix packages/vscode run build",
+    "setup": "git config core.hooksPath .githooks",
     "package": "npm --prefix packages/vscode run package"
   }
 }

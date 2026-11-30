@@ -1,0 +1,5 @@
+#!/bin/sh
+# Same gate as CI: refuse to push a broken tree.
+set -e
+cd "$(git rev-parse --show-toplevel)"
+npm run typecheck && npm test && npm run build && node packages/vscode/dist/cli.js blast buildGraph >/dev/null

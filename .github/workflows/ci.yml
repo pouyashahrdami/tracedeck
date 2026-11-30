@@ -34,6 +34,9 @@ jobs:
       - name: Build extension
         run: npm run build
 
+      - name: Smoke-test the built CLI on this repo
+        run: node packages/vscode/dist/cli.js blast buildGraph > /dev/null
+
       - name: Package VSIX
         run: npm run package
 
