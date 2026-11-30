@@ -3,7 +3,7 @@ import path from "node:path";
 import { readFileSync, existsSync, mkdirSync, statSync } from "node:fs";
 import {
   indexFile, buildGraph, rankHubs, computeSignals, scoreCriticality, packContext, buildPrompt, buildFollowUpPrompt,
-  parseCard, ingestInbox, unitKey, createCardStore,
+  parseCard, ingestInbox, unitKey, createCardStore, blastRadius, formatBlastMarkdown, buildTourMarkdown,
   createFolderStore, ingestFolderInbox, buildFolderPrompt,
   type Unit, type Lang, type Graph, type Card, type CardStore, type FolderStore,
 } from "../../engine/src/index.ts";
@@ -165,11 +165,18 @@ export function activate(ctx: vscode.ExtensionContext) {
   explorer.attachView(explorerView);
 
   const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
-  statusBar.command = "tracedeck.pickAiTarget";
+  statusBar.command = "tracedeck.search";
+  let indexState: "off" | "indexing" | "ready" | "failed" = "off";
   const updateStatusBar = () => {
     const label = AI_TARGET_LABELS[getConfiguredAiTarget()];
-    statusBar.text = `$(sparkle) TraceDeck: ${label}`;
-    statusBar.tooltip = "Click to choose which AI assistant TraceDeck sends prompts to";
+    statusBar.text = {
+      off: "$(sparkle) TraceDeck",
+      indexing: "$(sync~spin) TraceDeck: indexing",
+      ready: `$(sparkle) TraceDeck: ${units.length} functions`,
+      failed: "$(warning) TraceDeck: index errors",
+    }[indexState];
+    statusBar.backgroundColor = indexState === "failed" ? new vscode.ThemeColor("statusBarItem.warningBackground") : undefined;
+    statusBar.tooltip = `Click to search functions. AI target: ${label} (change with "TraceDeck: Select AI Target")`;
     statusBar.show();
   };
   updateStatusBar();
@@ -177,6 +184,7 @@ export function activate(ctx: vscode.ExtensionContext) {
   let cursorTimer: ReturnType<typeof setTimeout> | undefined;
   let lastActiveKey = "";
   const scheduleHudRefresh = () => {
+    if (!vscode.workspace.getConfiguration("tracedeck").get<boolean>("followCursor", true)) return;
     if (cursorTimer) clearTimeout(cursorTimer);
     cursorTimer = setTimeout(() => {
       const active = getActiveContext();
@@ -213,6 +221,8 @@ export function activate(ctx: vscode.ExtensionContext) {
   let reindexGen = 0;
   async function reindex() {
     const gen = ++reindexGen;
+    indexState = "indexing";
+    updateStatusBar();
     const found = await vscode.workspace.findFiles("**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,sql}", IGNORE, MAX_FILES);
     if (found.length >= MAX_FILES) warn(`indexed only the first ${MAX_FILES} files; the rest are not covered.`);
     const files = found.filter((u) => !SECRET.test(u.fsPath) && !GENERATED.test(u.fsPath));
@@ -237,6 +247,8 @@ export function activate(ctx: vscode.ExtensionContext) {
     units = all;
     graph = buildGraph(all);
     notifyChange();
+    indexState = failed.length ? "failed" : "ready";
+    updateStatusBar();
     if (failed.length) warn(`${failed.length} file(s) could not be indexed (first: ${failed[0]}).`);
   }
   const ensureIndex = () => (indexing ??= reindex());
@@ -272,6 +284,11 @@ export function activate(ctx: vscode.ExtensionContext) {
     });
     lastPrompt = `${promptFor(pending[0]!).system}\n\n${heading}\n\n${blocks.join("\n\n---\n\n")}`;
     await dispatchPromptToAi(lastPrompt);
+  }
+
+  async function openMarkdown(content: string) {
+    const doc = await vscode.workspace.openTextDocument({ language: "markdown", content });
+    await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: false });
   }
 
   async function pickUnit(arg?: string | UnitNode): Promise<Unit | undefined> {
@@ -358,6 +375,29 @@ export function activate(ctx: vscode.ExtensionContext) {
         return void vscode.window.showInformationMessage("TraceDeck: all top hubs already have fresh cards.");
       }
       await dispatchBatchPrompt(pending, `Explain each of these ${pending.length} architectural hub functions, writing one JSON card per path:`);
+    }),
+
+    vscode.commands.registerCommand("tracedeck.search", async () => {
+      if (!(await enable())) return;
+      await ensureIndex();
+      const items = nonClassUnits().map((u) => ({ label: u.qualifiedName, description: `${u.path}:${u.startLine + 1}`, unit: u }));
+      if (items.length === 0) return void vscode.window.showInformationMessage("TraceDeck: no indexed functions yet.");
+      const pick = await vscode.window.showQuickPick(items, { placeHolder: "Search functions by name or path", matchOnDescription: true });
+      if (pick) jumpToUnit(pick.unit);
+    }),
+
+    vscode.commands.registerCommand("tracedeck.blastRadius", async (arg?: string | UnitNode) => {
+      if (!(await enable())) return;
+      const unit = await pickUnit(arg);
+      if (!unit) return void vscode.window.showWarningMessage("TraceDeck: put the cursor inside a function.");
+      const r = blastRadius(unit.id, graph);
+      if (r) await openMarkdown(formatBlastMarkdown(r));
+    }),
+
+    vscode.commands.registerCommand("tracedeck.tour", async () => {
+      if (!(await enable())) return;
+      await ensureIndex();
+      await openMarkdown(buildTourMarkdown(graph, units, (u) => store.get(u)?.card.summary));
     }),
 
     vscode.commands.registerCommand("tracedeck.openChat", async () => {

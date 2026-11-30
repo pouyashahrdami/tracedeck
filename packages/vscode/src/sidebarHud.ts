@@ -239,7 +239,7 @@ export class SidebarHudProvider implements vscode.WebviewViewProvider {
 
     return wrapHtml(`
       ${header}
-      <div id="searchResults" class="${hasSearch ? "" : "hidden"}">${searchHtml}</div>
+      <div id="searchResults" aria-live="polite" class="${hasSearch ? "" : "hidden"}">${searchHtml}</div>
       <div id="mainHud" class="${hasSearch ? "hidden" : ""}">${folderStrip}${nowViewing}${tabs}</div>
     `);
   }
@@ -353,7 +353,7 @@ export class SidebarHudProvider implements vscode.WebviewViewProvider {
     return `
       <div class="section">
         <div class="section-head"><span>ACTIVE UNIT</span></div>
-        <div class="empty-state">Place cursor inside a function in TS, JS, Python, or SQL.</div>
+        <div class="empty-state">Place cursor inside a function in TS, JS, Python, or SQL, or run &quot;TraceDeck: Search functions&quot;.</div>
       </div>
     `;
   }
@@ -582,6 +582,7 @@ function wrapHtml(body: string): string {
   .small { font-size: 11px; }
   .mt6 { margin-top: 6px; }
   .mt10 { margin-top: 10px; }
+  button:focus-visible, input:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
   .mb6 { margin-bottom: 6px; }
   .mb10 { margin-bottom: 10px; }
 </style>
@@ -604,6 +605,22 @@ ${body}
       searchTimer = setTimeout(() => vscode.postMessage({ type: "search", query: q }), 80);
     });
   }
+  const resultButtons = () => [...document.querySelectorAll("#searchResults .sym-btn")];
+  searchInput?.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") {
+      const first = resultButtons()[0];
+      if (first) { e.preventDefault(); first.focus(); }
+    } else if (e.key === "Enter") resultButtons()[0]?.click();
+    else if (e.key === "Escape" && searchInput.value) { e.preventDefault(); clearBtn?.click(); }
+  });
+  searchResults?.addEventListener("keydown", (e) => {
+    const list = resultButtons();
+    const i = list.indexOf(document.activeElement);
+    if (i < 0) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); list[Math.min(i + 1, list.length - 1)].focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); (i === 0 ? searchInput : list[i - 1])?.focus(); }
+    else if (e.key === "Escape") searchInput?.focus();
+  });
   clearBtn?.addEventListener("click", () => {
     if (!searchInput) return;
     searchInput.value = "";

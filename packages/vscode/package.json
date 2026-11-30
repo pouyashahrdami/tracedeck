@@ -51,6 +51,11 @@
     "configuration": {
       "title": "TraceDeck",
       "properties": {
+        "tracedeck.followCursor": {
+          "type": "boolean",
+          "default": true,
+          "description": "Update the sidebar as the cursor moves between functions. Turn off if the live updates distract you."
+        },
         "tracedeck.aiTarget": {
           "type": "string",
           "default": "auto",
@@ -83,13 +88,53 @@
       { "command": "tracedeck.explainTopHubs", "title": "TraceDeck: Explain top hubs", "icon": "$(sparkle)" },
       { "command": "tracedeck.openChat", "title": "TraceDeck: Open prompt in AI chat" },
       { "command": "tracedeck.pickAiTarget", "title": "TraceDeck: Select AI Target" },
+      { "command": "tracedeck.search", "title": "TraceDeck: Search functions" },
+      { "command": "tracedeck.blastRadius", "title": "TraceDeck: Show blast radius (what breaks if I change this)" },
+      { "command": "tracedeck.tour", "title": "TraceDeck: Generate Day 1 tour" },
       { "command": "tracedeck.filterExplorer", "title": "TraceDeck: Filter Explorer", "icon": "$(filter)" },
       { "command": "tracedeck.refreshSidebar", "title": "TraceDeck: Refresh", "icon": "$(refresh)" },
       { "command": "tracedeck.paste", "title": "TraceDeck: Paste AI result" },
       { "command": "tracedeck.installSkill", "title": "TraceDeck: Set up AI skill in this project" },
       { "command": "tracedeck.copySetupPrompt", "title": "TraceDeck: Copy skill setup prompt" }
     ],
+    "keybindings": [
+      { "command": "tracedeck.search", "key": "ctrl+alt+t", "mac": "cmd+alt+t" },
+      { "command": "tracedeck.inspect", "key": "ctrl+alt+g", "mac": "cmd+alt+g", "when": "editorTextFocus" },
+      { "command": "tracedeck.blastRadius", "key": "ctrl+alt+r", "mac": "cmd+alt+r", "when": "editorTextFocus" },
+      { "command": "tracedeck.ask", "key": "ctrl+alt+a", "mac": "cmd+alt+a", "when": "editorTextFocus" }
+    ],
+    "viewsWelcome": [
+      {
+        "view": "tracedeck.explorer",
+        "contents": "TraceDeck maps this codebase: call graph, blast radius and AI-written cards.\n[Enable for this workspace](command:tracedeck.enable)\nAlready enabled? Indexing may still be running; watch the status bar."
+      }
+    ],
+    "walkthroughs": [
+      {
+        "id": "tracedeck.start",
+        "title": "Get started with TraceDeck",
+        "description": "Map a codebase in five steps.",
+        "steps": [
+          { "id": "enable", "title": "Enable TraceDeck", "description": "Index this workspace.\n[Enable](command:tracedeck.enable)", "media": { "markdown": "media/walkthrough/enable.md" }, "completionEvents": ["onCommand:tracedeck.enable"] },
+          { "id": "inspect", "title": "See the call graph", "description": "Open a function in the Inspector.\n[Open Inspector](command:tracedeck.inspect)", "media": { "markdown": "media/walkthrough/inspect.md" }, "completionEvents": ["onCommand:tracedeck.inspect"] },
+          { "id": "blast", "title": "Know what breaks", "description": "See everything a change can reach.\n[Show blast radius](command:tracedeck.blastRadius)", "media": { "markdown": "media/walkthrough/blast.md" }, "completionEvents": ["onCommand:tracedeck.blastRadius"] },
+          { "id": "tour", "title": "Read it in order", "description": "Generate a Day 1 reading path.\n[Generate tour](command:tracedeck.tour)", "media": { "markdown": "media/walkthrough/tour.md" }, "completionEvents": ["onCommand:tracedeck.tour"] },
+          { "id": "ai", "title": "Pick your AI", "description": "Choose where prompts go.\n[Select AI target](command:tracedeck.pickAiTarget)", "media": { "markdown": "media/walkthrough/ai.md" }, "completionEvents": ["onCommand:tracedeck.pickAiTarget"] }
+        ]
+      }
+    ],
     "menus": {
+      "commandPalette": [
+        { "command": "tracedeck.openChat", "when": "false" },
+        { "command": "tracedeck.paste", "when": "false" },
+        { "command": "tracedeck.copySetupPrompt", "when": "false" },
+        { "command": "tracedeck.refreshSidebar", "when": "false" }
+      ],
+      "editor/context": [
+        { "command": "tracedeck.inspect", "when": "editorTextFocus && resourceLangId =~ /^(typescript|typescriptreact|javascript|javascriptreact|python|sql)$/", "group": "tracedeck@1" },
+        { "command": "tracedeck.blastRadius", "when": "editorTextFocus && resourceLangId =~ /^(typescript|typescriptreact|javascript|javascriptreact|python|sql)$/", "group": "tracedeck@2" },
+        { "command": "tracedeck.ask", "when": "editorTextFocus && resourceLangId =~ /^(typescript|typescriptreact|javascript|javascriptreact|python|sql)$/", "group": "tracedeck@3" }
+      ],
       "view/title": [
         { "command": "tracedeck.filterExplorer", "when": "view == tracedeck.explorer", "group": "navigation" },
         { "command": "tracedeck.refreshSidebar", "when": "view == tracedeck.explorer", "group": "navigation" }
