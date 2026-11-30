@@ -7,7 +7,8 @@ import {
   createFolderStore, ingestFolderInbox,
   type Unit, type Lang, type Graph, type Card, type CardStore, type FolderStore,
 } from "../../engine/src/index.ts";
-import { InspectorController, truncate } from "./inspector.ts";
+import { InspectorController } from "./inspector.ts";
+import { truncate } from "./inspectorView.ts";
 import { AI_TARGET_LABELS, dispatchPromptToAi, getConfiguredAiTarget } from "./aiRouter.ts";
 import { ExplorerProvider, UnitNode, type ExplorerFilter } from "./sidebar.ts";
 import { findUnitAtCursor } from "./sidebarCore.ts";
