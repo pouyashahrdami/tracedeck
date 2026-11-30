@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import path from "node:path";
-import { readFileSync, existsSync, mkdirSync } from "node:fs";
+import { readFileSync, existsSync, mkdirSync, statSync } from "node:fs";
 import {
   indexFile, buildGraph, rankHubs, computeSignals, scoreCriticality, packContext, buildPrompt, buildFollowUpPrompt,
   parseCard, ingestInbox, unitKey, createCardStore,
@@ -15,24 +15,37 @@ import { findUnitAtCursor } from "./sidebarCore.ts";
 import { SidebarHudProvider } from "./sidebarHud.ts";
 
 const LANG: Record<string, Lang> = {
-  typescript: "typescript", typescriptreact: "typescript",
+  typescript: "typescript", typescriptreact: "tsx",
   javascript: "javascript", javascriptreact: "javascript", python: "python", sql: "sql",
 };
 const EXT_LANG: Record<string, Lang> = {
-  ".ts": "typescript", ".tsx": "typescript", ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript",
+  ".ts": "typescript", ".mts": "typescript", ".cts": "typescript", ".tsx": "tsx",
+  ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript", ".cjs": "javascript",
   ".py": "python", ".sql": "sql",
 };
-const IGNORE = "**/{node_modules,.git,dist,build,out,.venv,venv,__pycache__,.tracedeck}/**";
+const IGNORE = "**/{node_modules,.git,dist,build,out,.next,coverage,target,vendor,.venv,venv,__pycache__,.tracedeck}/**";
+const GENERATED = /\.(d\.ts|min\.js)$/;
 const SECRET = /(^|\/)(\.env.*|.*\.(pem|key|p12)|.*secret.*|.*credential.*)$/i;
 const CONSENT_KEY = "tracedeck.consent";
 const MAX_FILES = 2000;
+const MAX_FILE_BYTES = 500_000; // minified bundles and dumps are slow to parse and useless as cards
 
 export function activate(ctx: vscode.ExtensionContext) {
   process.env.TRACEDECK_WASM_DIR = path.join(ctx.extensionPath, "dist", "wasm");
   const root = vscode.workspace.workspaceFolders?.[0]?.uri;
   if (!root) return;
   const dir = path.join(root.fsPath, ".tracedeck");
-  const store: CardStore = createCardStore(dir);
+  const log = vscode.window.createOutputChannel("TraceDeck");
+  ctx.subscriptions.push(log);
+  const warnOnce = new Set<string>();
+  const warn = (msg: string) => {
+    log.appendLine(msg);
+    if (warnOnce.has(msg)) return;
+    warnOnce.add(msg);
+    void vscode.window.showWarningMessage(`TraceDeck: ${msg}`, "Show log").then((c) => c && log.show());
+  };
+  const store: CardStore = createCardStore(dir, (backup, err) =>
+    warn(`cards.json was unreadable and was moved to ${path.basename(backup)} (${err instanceof Error ? err.message : err}). Cards start empty.`));
   const folderStore: FolderStore = createFolderStore(dir);
   const changed = new vscode.EventEmitter<void>();
 
@@ -197,21 +210,34 @@ export function activate(ctx: vscode.ExtensionContext) {
     hud.refresh();
   };
 
+  let reindexGen = 0;
   async function reindex() {
-    const files = (await vscode.workspace.findFiles("**/*.{ts,tsx,js,jsx,mjs,py,sql}", IGNORE, MAX_FILES))
-      .filter((u) => !SECRET.test(u.fsPath));
+    const gen = ++reindexGen;
+    const found = await vscode.workspace.findFiles("**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,sql}", IGNORE, MAX_FILES);
+    if (found.length >= MAX_FILES) warn(`indexed only the first ${MAX_FILES} files; the rest are not covered.`);
+    const files = found.filter((u) => !SECRET.test(u.fsPath) && !GENERATED.test(u.fsPath));
     const all: Unit[] = [];
+    const failed: string[] = [];
     for (const f of files) {
       const lang = EXT_LANG[path.extname(f.fsPath)];
       if (!lang) continue;
+      const rel = path.relative(root!.fsPath, f.fsPath);
       try {
-        const source = readFileSync(f.fsPath, "utf8");
-        all.push(...(await indexFile({ path: path.relative(root!.fsPath, f.fsPath), source, lang })));
-      } catch { /* skip unreadable or unparsable file */ }
+        if (statSync(f.fsPath).size > MAX_FILE_BYTES) {
+          log.appendLine(`skipped (over ${MAX_FILE_BYTES / 1000} KB): ${rel}`);
+          continue;
+        }
+        all.push(...(await indexFile({ path: rel, source: readFileSync(f.fsPath, "utf8"), lang })));
+      } catch (err) {
+        failed.push(rel);
+        log.appendLine(`index failed: ${rel}: ${err instanceof Error ? err.message : err}`);
+      }
     }
+    if (gen !== reindexGen) return; // a newer run started; its result wins
     units = all;
     graph = buildGraph(all);
     notifyChange();
+    if (failed.length) warn(`${failed.length} file(s) could not be indexed (first: ${failed[0]}).`);
   }
   const ensureIndex = () => (indexing ??= reindex());
 
@@ -468,9 +494,15 @@ export function activate(ctx: vscode.ExtensionContext) {
   watcher.onDidCreate(ingest); watcher.onDidChange(ingest);
   ctx.subscriptions.push(watcher);
 
-  ctx.subscriptions.push(vscode.workspace.onDidSaveTextDocument((d) => {
-    if (consented() && EXT_LANG[path.extname(d.uri.fsPath)]) { indexing = reindex(); }
-  }));
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  ctx.subscriptions.push(
+    { dispose: () => { if (saveTimer) clearTimeout(saveTimer); } },
+    vscode.workspace.onDidSaveTextDocument((d) => {
+      if (!consented() || !EXT_LANG[path.extname(d.uri.fsPath)]) return;
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => { indexing = reindex(); }, 500);
+    }),
+  );
 
   if (consented()) void ensureIndex();
 }
@@ -478,7 +510,7 @@ export function activate(ctx: vscode.ExtensionContext) {
 function card(u: Unit, c: Card, stale: boolean, graph: Graph): vscode.MarkdownString {
   const crit = scoreCriticality(computeSignals(u, graph));
   const md = new vscode.MarkdownString(undefined, true);
-  md.isTrusted = true;
+  md.isTrusted = { enabledCommands: ["tracedeck.inspect"] }; // card text is LLM-written: never allow other command: links
   const openArg = encodeURIComponent(JSON.stringify([u.id]));
   md.appendMarkdown(`[Open Inspector & Graph](command:tracedeck.inspect?${openArg})\n\n`);
   md.appendMarkdown(`**${c.summary}**${stale ? "  \n⚠ _code changed since this was written_" : ""}\n\n`);

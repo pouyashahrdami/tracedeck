@@ -34,8 +34,11 @@ export async function dispatchPromptToAi(prompt: string, outPath?: string): Prom
         `Prompt copied & opened ${resolved.label}. Paste it there${outPath ? ` (saves to ${outPath})` : ""}.`,
       );
       return resolved;
-    } catch {
-      // Fall through to terminal/clipboard notification if extension command fails.
+    } catch (err) {
+      // Fall through to terminal/clipboard, but say why the preferred target was skipped.
+      vscode.window.showWarningMessage(
+        `Could not open ${resolved.label} (${err instanceof Error ? err.message : err}); falling back.`,
+      );
     }
   }
 
