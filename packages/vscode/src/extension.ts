@@ -1,11 +1,12 @@
 import * as vscode from "vscode";
 import path from "node:path";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import {
   indexFiles, buildGraph, computeSignals, scoreCriticality, packContext, buildPrompt, buildFollowUpPrompt,
   ingestInbox, unitKey, createCardStore,
-  createFolderStore, ingestFolderInbox,
+  createFolderStore, ingestFolderInbox, loadUnitCache, saveUnitCache,
+  EXT_LANG, IGNORED_DIRS, GENERATED, SECRET, MAX_FILE_BYTES,
   type Unit, type Lang, type Graph, type IndexFilesInput, type UnitCache, type Card, type CardStore, type FolderStore,
 } from "../../engine/src/index.ts";
 import { InspectorController, type InspectorCallbacks } from "./inspector.ts";
@@ -22,19 +23,11 @@ const LANG: Record<string, Lang> = {
   typescript: "typescript", typescriptreact: "tsx",
   javascript: "javascript", javascriptreact: "javascript", python: "python", sql: "sql",
 };
-const EXT_LANG: Record<string, Lang> = {
-  ".ts": "typescript", ".mts": "typescript", ".cts": "typescript", ".tsx": "tsx",
-  ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript", ".cjs": "javascript",
-  ".py": "python", ".sql": "sql",
-};
-const IGNORE = "**/{node_modules,.git,dist,build,out,.next,coverage,target,vendor,.venv,venv,__pycache__,.tracedeck}/**";
-const GENERATED = /\.(d\.ts|min\.js)$/;
-const SECRET = /(^|\/)(\.env.*|.*\.(pem|key|p12)|.*secret.*|.*credential.*)$/i;
+const IGNORE = `**/{${IGNORED_DIRS.join(",")}}/**`;
 const CONSENT_KEY = "tracedeck.consent";
 const MAX_FILES = 10000;
 const BATCH_MAX = 12; // functions per batch prompt
 const BATCH_CONTEXT_CHARS = 4000; // per-function context in a batch (single asks use 12000)
-const MAX_FILE_BYTES = 3_000_000; // a 20k-line source file is ~700 KB and parses in well under a second; this only stops giant dumps
 
 export function activate(ctx: vscode.ExtensionContext) {
   process.env.TRACEDECK_WASM_DIR = path.join(ctx.extensionPath, "dist", "wasm");
@@ -201,8 +194,21 @@ export function activate(ctx: vscode.ExtensionContext) {
     graphPanel.refresh();
   };
 
-  const unitCache: UnitCache = new Map();
+  const unitCache: UnitCache = loadUnitCache(dir, ctx.extension.packageJSON.version); // warm start; the CLI shares this file
   let reindexGen = 0;
+  // Stable path for agents (named in the skill); rewritten each index so it follows extension upgrades.
+  const writeCliLauncher = () => {
+    try {
+      const bin = path.join(dir, "bin");
+      mkdirSync(bin, { recursive: true });
+      const launcher = path.join(bin, "tracedeck");
+      const q = (v: string) => `'${v.replace(/'/g, `'\\''`)}'`; // POSIX single-quote; JSON.stringify would still let $ and backticks expand
+      writeFileSync(launcher, `#!/bin/sh\nexec node ${q(path.join(ctx.extensionPath, "dist", "cli.js"))} "$@" --root ${q(root!.fsPath)}\n`);
+      chmodSync(launcher, 0o755);
+    } catch (err) {
+      log.appendLine(`could not write CLI launcher: ${err instanceof Error ? err.message : err}`);
+    }
+  };
   async function reindex() {
     const gen = ++reindexGen;
     indexState = "indexing";
@@ -240,6 +246,12 @@ export function activate(ctx: vscode.ExtensionContext) {
     if (gen !== reindexGen) return; // a newer run started; its result wins
     units = all;
     graph = buildGraph(all);
+    try {
+      saveUnitCache(dir, unitCache, ctx.extension.packageJSON.version);
+    } catch (err) {
+      log.appendLine(`could not save index cache: ${err instanceof Error ? err.message : err}`);
+    }
+    writeCliLauncher();
     notifyChange();
     indexState = failed.length ? "failed" : "ready";
     updateStatusBar();

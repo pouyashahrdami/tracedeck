@@ -233,3 +233,11 @@ export function rankHubs(graph: Graph, limit = 10): HubEntry[] {
   );
   return entries.slice(0, limit);
 }
+
+/** Resolves what a person typed to units: an exact id, else every function whose qualified or plain name matches (so `save` surfaces `A.save` too). */
+export function findUnits(graph: Graph, query: string): Unit[] {
+  const byId = getGraphUnit(graph, query);
+  if (byId) return [byId];
+  const fns = graph.units.filter((u) => u.kind !== "class");
+  return fns.filter((u) => u.qualifiedName === query || u.name === query);
+}

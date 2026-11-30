@@ -1,6 +1,7 @@
 import { build } from "esbuild";
 import { cpSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 const require = createRequire(import.meta.url);
@@ -19,5 +20,17 @@ await build({
   outfile: "dist/extension.js",
   external: ["vscode"],
   sourcemap: true,
+  logLevel: "info",
+});
+
+// The agent-facing CLI ships beside the extension; the launcher the extension writes into .tracedeck/bin runs it with node.
+await build({
+  entryPoints: ["../engine/src/cli.ts"],
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  outfile: "dist/cli.js",
+  define: { "process.env.TRACEDECK_VERSION": JSON.stringify(JSON.parse(readFileSync("package.json", "utf8")).version) },
+  banner: { js: "process.env.TRACEDECK_WASM_DIR ??= require('node:path').join(__dirname, 'wasm');" },
   logLevel: "info",
 });
