@@ -6,6 +6,7 @@ type Node = Parser.SyntaxNode;
 type Language = Parser.Language;
 import type { Lang, Unit } from "./types.js";
 import { indexSql } from "./indexSql.js";
+import { redactSecrets } from "./redact.js";
 
 /** Set TRACEDECK_WASM_DIR (bundled hosts) to a folder holding tree-sitter.wasm and the grammar wasm files. */
 function wasmDir(): string {
@@ -16,6 +17,7 @@ function wasmDir(): string {
 
 const WASM: Record<Exclude<Lang, "sql">, string> = {
   typescript: "tree-sitter-typescript.wasm",
+  tsx: "tree-sitter-tsx.wasm",
   javascript: "tree-sitter-javascript.wasm",
   python: "tree-sitter-python.wasm",
 };
@@ -31,6 +33,8 @@ function loadLanguage(lang: Exclude<Lang, "sql">): Promise<Language> {
   if (!p) {
     p = initPromise.then(() => Parser.Language.load(path.join(wasmDir(), WASM[lang])));
     languages.set(lang, p);
+    // A failed load must not stay cached, or one bad attempt breaks that language until reload.
+    p.catch(() => { languages.delete(lang); initPromise = undefined; });
   }
   return p;
 }
@@ -46,6 +50,12 @@ export function hashBody(body: string): string {
 }
 
 export async function indexFile(input: IndexInput): Promise<Unit[]> {
+  const units = await parseUnits(input);
+  // Redact after hashing so cards stay keyed to the real body, but secrets never reach prompts.
+  return units.map((u) => ({ ...u, body: redactSecrets(u.body) }));
+}
+
+async function parseUnits(input: IndexInput): Promise<Unit[]> {
   if (input.lang === "sql") return indexSql(input.path, input.source);
   const language = await loadLanguage(input.lang);
   const parser = new Parser();

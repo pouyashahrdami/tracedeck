@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createCardStore, type Card, type Unit } from "../src/index.js";
@@ -45,5 +45,18 @@ describe("CardStore", () => {
     createCardStore(dir).put(unit("h1"), card, { model: "fake" });
     expect(existsSync(path.join(dir, "cards.json"))).toBe(true);
     expect(JSON.parse(readFileSync(path.join(dir, "cards.json"), "utf8"))["a.ts#f"].bodyHash).toBe("h1");
+  });
+});
+
+describe("CardStore corruption", () => {
+  it("backs up an unreadable cards.json and starts empty instead of throwing", () => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "cards.json"), "{ truncated");
+    let backup = "";
+    const store = createCardStore(dir, (b) => { backup = b; });
+    expect(store.get(unit("h1"))).toBeUndefined();
+    expect(existsSync(backup)).toBe(true);
+    store.put(unit("h1"), card, { model: "fake" });
+    expect(store.get(unit("h1"))!.status).toBe("fresh");
   });
 });

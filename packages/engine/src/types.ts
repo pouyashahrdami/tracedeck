@@ -1,4 +1,4 @@
-export type Lang = "typescript" | "javascript" | "python" | "sql";
+export type Lang = "typescript" | "tsx" | "javascript" | "python" | "sql";
 
 export interface Unit {
   /** Stable id: `<path>#<qualifiedName>` */
