@@ -11,7 +11,11 @@ const MAX_BLAST = 40; // blast radius is O(units) per changed unit; rank the res
 
 const TEST_PATH = /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.[a-z]+$/i;
 
-/** Ids of every function reachable from a test-file function through calls. */
+/**
+ * Ids of every function reachable from a test-file function through calls.
+ * shortcut: the graph links calls by name only, so a test calling a same-named function elsewhere
+ * counts as covering this one (hides some untested code); upgrade when the graph resolves imports.
+ */
 function reachedByTests(graph: Graph): Set<string> {
   const seen = new Set<string>();
   const queue = graph.units.filter((u) => TEST_PATH.test(u.path));

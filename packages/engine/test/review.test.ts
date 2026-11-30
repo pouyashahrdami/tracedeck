@@ -44,4 +44,12 @@ describe("buildReviewMarkdown", () => {
     expect(line("tested")).not.toContain("untested");
     expect(line("inner")).not.toContain("untested");
   });
+  it("known limit: a test calling a same-named function elsewhere counts as covering this one", async () => {
+    const a = await indexFile({ path: "a.ts", lang: "typescript", source: `function save() {\n  fetch("/a");\n}\n` });
+    const b = await indexFile({ path: "b.ts", lang: "typescript", source: `function save() {\n  fetch("/b");\n}\n` });
+    const t = await indexFile({ path: "test/b.test.ts", lang: "typescript", source: `function t1() {\n  save();\n}\n` });
+    const units = [...a, ...b, ...t];
+    const md = buildReviewMarkdown(units, buildGraph(units), new Map([["a.ts", [[0, 2]] as [number, number][]]]));
+    expect(md).not.toContain("untested"); // a.ts#save is really untested; the name-based graph cannot tell
+  });
 });
