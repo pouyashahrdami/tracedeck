@@ -1,0 +1,47 @@
+import { describe, it, expect } from "vitest";
+import { buildGraph, indexFile, type Unit } from "../src/index.js";
+
+async function project(files: Record<string, string>): Promise<Unit[]> {
+  const all: Unit[] = [];
+  for (const [path, source] of Object.entries(files)) {
+    const lang = path.endsWith(".py") ? "python" : "typescript";
+    all.push(...(await indexFile({ path, source, lang })));
+  }
+  return all;
+}
+
+describe("buildGraph import & scope resolution", () => {
+  it("resolves imported calls to the imported file without colliding on same-named exports", async () => {
+    const units = await project({
+      "src/repoA.ts": "export function save() { return 1; }",
+      "src/repoB.ts": "export function save() { return 2; }",
+      "src/handler.ts": `import { save } from "./repoA.js";
+export function handle() { return save(); }`,
+    });
+    const g = buildGraph(units);
+    const callees = g.calleesOf("src/handler.ts#handle").map((u) => u.id);
+    expect(callees).toEqual(["src/repoA.ts#save"]);
+  });
+
+  it("prefers same-file definitions over unrelated same-named functions in other files", async () => {
+    const units = await project({
+      "src/a.ts": `function save() { return 1; }
+export function run() { return save(); }`,
+      "src/b.ts": "export function save() { return 2; }",
+    });
+    const g = buildGraph(units);
+    const callees = g.calleesOf("src/a.ts#run").map((u) => u.id);
+    expect(callees).toEqual(["src/a.ts#save"]);
+  });
+
+  it("resolves Python from-imports to the matching module", async () => {
+    const units = await project({
+      "pkg/repo_a.py": "def save():\n    return 1\n",
+      "pkg/repo_b.py": "def save():\n    return 2\n",
+      "pkg/handler.py": "from .repo_a import save\n\ndef handle():\n    return save()\n",
+    });
+    const g = buildGraph(units);
+    const callees = g.calleesOf("pkg/handler.py#handle").map((u) => u.id);
+    expect(callees).toEqual(["pkg/repo_a.py#save"]);
+  });
+});

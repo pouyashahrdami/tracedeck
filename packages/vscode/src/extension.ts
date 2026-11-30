@@ -17,13 +17,14 @@ import { AI_TARGET_LABELS, dispatchPromptToAi, getConfiguredAiTarget } from "./a
 import { ExplorerProvider, UnitNode, type ExplorerFilter } from "./sidebar.ts";
 import { findUnitAtCursor } from "./sidebarCore.ts";
 import { registerCommands } from "./commands.ts";
-import { watchGit } from "./gitWatch.ts";
+import { watchGit, resolveGitDir } from "./gitWatch.ts";
 import { launcherScripts } from "./launcher.ts";
 import { SKILL_DIRS, upgradeSkill } from "./skill.ts";
 
 const LANG: Record<string, Lang> = {
   typescript: "typescript", typescriptreact: "tsx",
   javascript: "javascript", javascriptreact: "javascript", python: "python", sql: "sql",
+  go: "go", rust: "rust", java: "java",
 };
 const IGNORE = `**/{${IGNORED_DIRS.join(",")}}/**`;
 const CONSENT_KEY = "tracedeck.consent";
@@ -232,7 +233,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     const gen = ++reindexGen;
     indexState = "indexing";
     updateStatusBar();
-    const found = await vscode.workspace.findFiles("**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,sql}", IGNORE, MAX_FILES);
+    const found = await vscode.workspace.findFiles("**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,sql,go,rs,java}", IGNORE, MAX_FILES);
     if (found.length >= MAX_FILES) warn(`indexed only the first ${MAX_FILES} files; the rest are not covered.`);
     const files = found.filter((u) => !SECRET.test(u.fsPath) && !GENERATED.test(u.fsPath));
     const inputs: IndexFilesInput[] = [];
@@ -279,6 +280,39 @@ export function activate(ctx: vscode.ExtensionContext) {
     if (tooBig.length) warn(`${tooBig.length} file(s) over ${MAX_FILE_BYTES / 1_000_000} MB were skipped (first: ${tooBig[0]}).`);
   }
   const ensureIndex = () => (indexing ??= reindex());
+
+  async function reindexFile(fsPath: string) {
+    if (!indexing) return reindex();
+    await indexing;
+    const lang = EXT_LANG[path.extname(fsPath)];
+    const rel = toRel(fsPath);
+    if (!lang || SECRET.test(fsPath) || GENERATED.test(fsPath) || rel.split("/").some((seg) => IGNORED_DIRS.includes(seg))) return;
+    const gen = ++reindexGen;
+    try {
+      const st = await stat(fsPath);
+      if (st.size > MAX_FILE_BYTES) return;
+      const { units: fileUnits, failed } = await indexFiles(
+        [{ path: rel, lang, stamp: `${st.mtimeMs}:${st.size}`, read: () => readFileSync(fsPath, "utf8") }],
+        unitCache,
+      );
+      if (gen !== reindexGen) return;
+      if (failed.length) {
+        for (const f of failed) log.appendLine(`index failed: ${f.path}: ${f.error}`);
+        return;
+      }
+      units = [...units.filter((u) => u.path !== rel), ...fileUnits].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.startLine - b.startLine));
+      graph = buildGraph(units);
+      try {
+        saveUnitCache(dir, unitCache, ctx.extension.packageJSON.version);
+      } catch (err) {
+        log.appendLine(`could not save index cache: ${err instanceof Error ? err.message : err}`);
+      }
+      notifyChange();
+      updateStatusBar();
+    } catch (err) {
+      log.appendLine(`incremental index failed: ${rel}: ${err instanceof Error ? err.message : err}`);
+    }
+  }
 
   const unitAt = (doc: vscode.TextDocument, line: number) => {
     const rel = toRel(doc.uri.fsPath);
@@ -413,13 +447,13 @@ export function activate(ctx: vscode.ExtensionContext) {
     vscode.workspace.onDidSaveTextDocument((d) => {
       if (!consented() || !EXT_LANG[path.extname(d.uri.fsPath)]) return;
       if (saveTimer) clearTimeout(saveTimer);
-      saveTimer = setTimeout(() => { indexing = reindex(); }, 500);
+      saveTimer = setTimeout(() => { indexing = reindexFile(d.uri.fsPath); }, 500);
     }),
   );
 
   // A checkout/pull/rebase rewrites many files without a save, so re-index when git moves HEAD.
-  const gitDir = path.join(root.fsPath, ".git");
-  if (existsSync(gitDir) && statSync(gitDir).isDirectory()) {
+  const gitDir = resolveGitDir(root.fsPath);
+  if (gitDir) {
     ctx.subscriptions.push({ dispose: watchGit(gitDir, () => { if (consented()) indexing = reindex(); }) });
   }
 

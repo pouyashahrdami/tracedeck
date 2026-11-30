@@ -1,3 +1,4 @@
+import { stripCommentsAndStrings } from "./complexity.js";
 import type { Graph } from "./graph.js";
 import type { Unit } from "./types.js";
 
@@ -34,9 +35,14 @@ const bodySignals = new WeakMap<Unit, { sensitive: SensitiveTag[]; complexity: n
 function fromBody(unit: Unit) {
   let hit = bodySignals.get(unit);
   if (!hit) {
+    const isPython = /\.py#/i.test(unit.id);
+    const clean = stripCommentsAndStrings(unit.body, isPython);
+    const noComments = stripCommentsAndStrings(unit.body, isPython, { keepStrings: true });
     hit = {
-      sensitive: (Object.keys(SENSITIVE) as SensitiveTag[]).filter((t) => SENSITIVE[t].test(unit.body)),
-      complexity: 1 + (unit.body.match(BRANCH)?.length ?? 0),
+      sensitive: (Object.keys(SENSITIVE) as SensitiveTag[]).filter((t) =>
+        SENSITIVE[t].test(noComments),
+      ),
+      complexity: 1 + (clean.match(BRANCH)?.length ?? 0),
     };
     bodySignals.set(unit, hit);
   }

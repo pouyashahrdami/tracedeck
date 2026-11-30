@@ -1,8 +1,8 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { mkdtempSync, writeFileSync, rmSync, renameSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { watchGit } from "../src/gitWatch.ts";
+import { resolveGitDir, watchGit } from "../src/gitWatch.ts";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let dir: string;
@@ -39,5 +39,19 @@ describe("watchGit", () => {
     writeFileSync(path.join(dir, "HEAD"), "x");
     await wait(300);
     expect(calls).toBe(0);
+  });
+
+  it("resolveGitDir resolves both standard .git directories and worktree gitdir files", () => {
+    setup();
+    const normal = path.join(dir, "normal");
+    mkdirSync(path.join(normal, ".git"), { recursive: true });
+    expect(resolveGitDir(normal)).toBe(path.join(normal, ".git"));
+
+    const target = path.join(dir, "real-git");
+    mkdirSync(target, { recursive: true });
+    const wt = path.join(dir, "worktree");
+    mkdirSync(wt, { recursive: true });
+    writeFileSync(path.join(wt, ".git"), "gitdir: ../real-git\n");
+    expect(resolveGitDir(wt)).toBe(target);
   });
 });

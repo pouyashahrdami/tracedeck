@@ -74,4 +74,28 @@ describe("indexFile", () => {
     expect(mainEntry.exported).toBe(true);
     expect(mainEntry.calls).toEqual(["main"]);
   });
+
+  it("extracts class-field arrow functions, object-literal methods, and per-declarator ranges", async () => {
+    const src = `export class Service {
+  run = (id: string) => fetchItem(id);
+}
+
+export const handlers = {
+  onSave(data: string) {
+    return persist(data);
+  },
+};
+
+const first = () => 1,
+  second = () => 2;
+`;
+    const units = await indexFile({ path: "svc.ts", source: src, lang: "typescript" });
+    const byName = Object.fromEntries(units.map((u) => [u.qualifiedName, u]));
+    expect(byName["Service.run"]).toMatchObject({ kind: "method", exported: true, calls: ["fetchItem"] });
+    expect(byName["handlers.onSave"]).toMatchObject({ kind: "method", exported: true, calls: ["persist"] });
+    expect(byName["first"]?.startLine).toBe(10);
+    expect(byName["first"]?.endLine).toBe(10);
+    expect(byName["second"]?.startLine).toBe(11);
+    expect(byName["second"]?.endLine).toBe(11);
+  });
 });

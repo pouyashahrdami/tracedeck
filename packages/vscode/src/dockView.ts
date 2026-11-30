@@ -66,15 +66,16 @@ export function renderUnverified(card: Card | undefined, u: Unit, graph: Graph):
   return `<div class="callout">${icon("stale")}<span><b>Not backed by the call graph:</b> ${claims.join(", ")}</span></div>`;
 }
 
-export function describeRisk(graph: Graph, u: Unit): { level: Level; lead: string; rest: string } {
-  const level = scoreCriticality(computeSignals(u, graph)).level;
-  const blast = blastRadius(u.id, graph);
+export function describeRisk(graph: Graph, u: Unit, precomputed?: ReturnType<typeof blastRadius>): { level: Level; lead: string; rest: string } {
+  const sig = computeSignals(u, graph);
+  const level = scoreCriticality(sig).level;
+  const blast = precomputed !== undefined ? precomputed : blastRadius(u.id, graph);
   const text = riskSentence({
     level,
     entryPoints: blast?.entryPoints.length ?? 0,
     callers: blast?.affected.length ?? 0,
     sure: blast?.sure,
-    tags: computeSignals(u, graph).sensitive,
+    tags: sig.sensitive,
   });
   return { level, ...text };
 }
@@ -82,8 +83,8 @@ export function describeRisk(graph: Graph, u: Unit): { level: Level; lead: strin
 const REACH_CAP = 5;
 
 /** What a change can reach: entry points and sensitive code upstream, as clickable names. Empty when nothing calls the unit. */
-export function renderReach(graph: Graph, u: Unit): string {
-  const r = blastRadius(u.id, graph);
+export function renderReach(graph: Graph, u: Unit, precomputed?: ReturnType<typeof blastRadius>): string {
+  const r = precomputed !== undefined ? precomputed : blastRadius(u.id, graph);
   if (!r || r.affected.length === 0) return "";
   const link = (x: Unit) => `<button class="link" data-act="select" data-id="${esc(x.id)}" data-unit-id="${esc(x.id)}" title="${esc(x.path)}:${x.startLine + 1}">${esc(x.name)}</button>`;
   const list = (us: Unit[]) => us.slice(0, REACH_CAP).map(link).join(", ") + (us.length > REACH_CAP ? ` +${us.length - REACH_CAP} more` : "");
@@ -117,7 +118,8 @@ function renderNeighbors(graph: Graph, u: Unit): string {
 
 function renderBrief(s: DockState, u: Unit): string {
   const { graph, hit } = s;
-  const crit = describeRisk(graph, u);
+  const blast = blastRadius(u.id, graph);
+  const crit = describeRisk(graph, u, blast);
   const risk = crit;
   const card = hit?.card;
   const action = primaryAction(hit?.status);
@@ -138,7 +140,7 @@ function renderBrief(s: DockState, u: Unit): string {
     ${(card?.gotchas ?? []).slice(0, 2).map((g) => `<div class="callout">${icon("stale")}<span>${esc(g)}</span></div>`).join("")}
     ${renderUnverified(card, u, graph)}
     ${renderNeighbors(graph, u)}
-    ${renderReach(graph, u)}
+    ${renderReach(graph, u, blast)}
     ${hit?.status === "stale" ? `<div class="dim small">Code changed since this was explained.</div>` : ""}
     <div class="acts">
       ${action ? `<button class="btn" data-act="ask">${icon("spark")} ${action.label}</button>` : ""}

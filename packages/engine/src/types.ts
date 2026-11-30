@@ -1,4 +1,4 @@
-export type Lang = "typescript" | "tsx" | "javascript" | "python" | "sql";
+export type Lang = "typescript" | "tsx" | "javascript" | "python" | "sql" | "go" | "rust" | "java";
 
 export interface Unit {
   /** Stable id: `<path>#<qualifiedName>` */
@@ -23,4 +23,6 @@ export interface Unit {
   returnType?: string;
   /** Decorators attached to the unit (e.g. Python @app.get) */
   decorators?: string[];
+  /** File-level imported symbol -> module specifier, used for import-aware call resolution */
+  imports?: Record<string, string>;
 }

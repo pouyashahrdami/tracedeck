@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { writeFileAtomic } from "./sourceFiles.js";
 import type { Unit } from "./types.js";
 
 export interface ReviewStore {
@@ -31,9 +32,7 @@ export function createReviewStore(dir: string): ReviewStore {
       const all = read();
       for (const u of units) all[u.id] = u.bodyHash;
       mkdirSync(dir, { recursive: true });
-      const tmp = `${file}.tmp`;
-      writeFileSync(tmp, JSON.stringify(all, null, 2));
-      renameSync(tmp, file);
+      writeFileAtomic(file, JSON.stringify(all, null, 2));
     },
   };
 }

@@ -56,8 +56,13 @@ const ALLOC_RE = /\bnew\s+(Array|Map|Set|Uint8Array|Int32Array|Buffer)\b|\.(push
 const IO_AWAIT_RE = /\bawait\b[\s\S]*\b(fetch|query|execute|findOne|findMany|findUnique|select|insert|update|delete|readFile|writeFile|axios|request|get|post|put)\b/i;
 const SYNC_IO_RE = /\b(readFileSync|writeFileSync|execSync|spawnSync|readdirSync|statSync)\b/;
 
-/** Replace comments and string literal contents with spaces so keyword scans ignore prose. */
-function stripCommentsAndStrings(source: string, isPython: boolean): string {
+/** Replace comments and (by default) string literal contents with spaces so keyword scans ignore prose. */
+export function stripCommentsAndStrings(
+  source: string,
+  isPython: boolean,
+  options?: { keepStrings?: boolean },
+): string {
+  const keepStrings = options?.keepStrings ?? false;
   let out = "";
   let i = 0;
   const n = source.length;
@@ -87,8 +92,12 @@ function stripCommentsAndStrings(source: string, isPython: boolean): string {
       out += q;
       i++;
       while (i < n && source[i] !== q) {
-        if (source[i] === "\\") { out += "  "; i += 2; continue; }
-        out += source[i] === "\n" ? "\n" : " ";
+        if (source[i] === "\\") {
+          out += keepStrings ? source.slice(i, i + 2) : "  ";
+          i += 2;
+          continue;
+        }
+        out += keepStrings || source[i] === "\n" ? source[i]! : " ";
         i++;
       }
       if (i < n) { out += q; i++; }
@@ -132,7 +141,7 @@ export function estimateComplexity(unit: Pick<Unit, "id" | "name" | "body" | "ca
   let hasSyncIo = false;
 
   // Track active loop scopes using brace depth (for C-style) or indent (for Python).
-  const isBraceLang = !isPython && clean.includes("{");
+  const isBraceLang = !isPython && !/\.sql#/i.test(unit.id);
   const loopStack: number[] = [];
   let braceDepth = 0;
 

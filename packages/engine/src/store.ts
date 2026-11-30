@@ -1,6 +1,7 @@
-import { mkdirSync, readFileSync, writeFileSync, existsSync, renameSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, existsSync, renameSync, statSync } from "node:fs";
 import path from "node:path";
 import type { Card } from "./card.js";
+import { writeFileAtomic } from "./sourceFiles.js";
 import type { Unit } from "./types.js";
 
 export interface StoredCard {
@@ -57,9 +58,7 @@ export function createCardStore(dir: string, onCorrupt?: (backup: string, err: u
       all[unit.id] = { card, bodyHash: unit.bodyHash, model: meta.model, createdAt: now };
     }
     mkdirSync(dir, { recursive: true });
-    const tmp = `${file}.tmp`;
-    writeFileSync(tmp, JSON.stringify(all, null, 2));
-    renameSync(tmp, file); // atomic: a crash mid-write cannot truncate cards.json
+    writeFileAtomic(file, JSON.stringify(all, null, 2)); // atomic: a crash mid-write cannot truncate cards.json
   };
   return {
     get(unit) {

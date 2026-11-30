@@ -7,7 +7,15 @@ import path from "node:path";
 const require = createRequire(import.meta.url);
 const wasmOut = path.join(require.resolve("tree-sitter-wasms/package.json", { paths: ["../engine"] }), "..", "out");
 mkdirSync("dist/wasm", { recursive: true });
-for (const f of ["tree-sitter-typescript.wasm", "tree-sitter-tsx.wasm", "tree-sitter-javascript.wasm", "tree-sitter-python.wasm"]) {
+for (const f of [
+  "tree-sitter-typescript.wasm",
+  "tree-sitter-tsx.wasm",
+  "tree-sitter-javascript.wasm",
+  "tree-sitter-python.wasm",
+  "tree-sitter-go.wasm",
+  "tree-sitter-rust.wasm",
+  "tree-sitter-java.wasm",
+]) {
   cpSync(path.join(wasmOut, f), path.join("dist/wasm", f));
 }
 cpSync(path.join(require.resolve("web-tree-sitter/package.json", { paths: ["../engine"] }), "..", "tree-sitter.wasm"), "dist/wasm/tree-sitter.wasm");

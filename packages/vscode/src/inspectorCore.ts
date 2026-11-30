@@ -37,10 +37,6 @@ export const KEEP_STATE_JS = `
   q?.addEventListener("input", save);
 })();`;
 
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 export function linkifySymbols(rawText: string, units: readonly Unit[], currentUnitId: string): string {
   const byName = new Map<string, Unit>();
   for (const u of units) {
@@ -49,14 +45,11 @@ export function linkifySymbols(rawText: string, units: readonly Unit[], currentU
   }
   if (byName.size === 0) return esc(rawText);
 
-  const names = [...byName.keys()].sort((a, b) => b.length - a.length);
-  const re = new RegExp(`\\b(${names.map(escapeRegExp).join("|")})\\b`, "g");
-
   let out = "";
   let last = 0;
-  for (const match of rawText.matchAll(re)) {
+  for (const match of rawText.matchAll(/\b[A-Za-z_$][\w$]*\b/g)) {
     const idx = match.index ?? 0;
-    const name = match[1];
+    const name = match[0];
     const target = byName.get(name);
     if (!target) continue;
     out += esc(rawText.slice(last, idx));

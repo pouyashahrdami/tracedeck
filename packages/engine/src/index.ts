@@ -24,7 +24,20 @@ export { packContext, type ContextPack, type PackOptions } from "./packContext.j
 export type { Card, CardInput, CardOutput, Relation, LLMProvider, LLMRequest } from "./card.js";
 export { synthesizeCard, parseCard, buildPrompt, buildFollowUpPrompt, type SynthesizeInput, type Parsed } from "./synthesize.js";
 export { ingestInbox, unitKey, type IngestInput, type IngestResult } from "./ingest.js";
-export { parseDiffRanges, buildReviewMarkdown, rankChangedUnits, type LineRanges, type ReviewExtras } from "./review.js";
+export { parseDiffRanges, buildReviewMarkdown, rankChangedUnits, impactedTests, type LineRanges, type ReviewExtras, type TestImpact } from "./review.js";
+export {
+  findDeadCode,
+  findCycles,
+  checkBoundaries,
+  findSinkPaths,
+  sqlLineage,
+  type DeadCodeReport,
+  type CycleReport,
+  type BoundaryRule,
+  type BoundaryViolation,
+  type SinkPath,
+  type SqlLineageEntry,
+} from "./analyze.js";
 export { buildTourMarkdown } from "./tour.js";
 export { blastRadius, formatBlastMarkdown, type BlastRadius, type BlastNode } from "./blast.js";
 export { redactSecrets } from "./redact.js";

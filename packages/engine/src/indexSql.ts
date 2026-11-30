@@ -260,6 +260,25 @@ function extractCtes(stmt: RawStatement, parentName: string, filePath: string): 
   return units;
 }
 
+function splitTopLevelCommas(raw: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]!;
+    if (ch === "(") depth++;
+    else if (ch === ")") depth = Math.max(0, depth - 1);
+    else if (ch === "," && depth === 0) {
+      const item = raw.slice(start, i).replace(/\s+/g, " ").trim();
+      if (item) out.push(item);
+      start = i + 1;
+    }
+  }
+  const tail = raw.slice(start).replace(/\s+/g, " ").trim();
+  if (tail) out.push(tail);
+  return out;
+}
+
 function classifyStatement(
   stmt: RawStatement,
   usedNames: Map<string, number>,
@@ -267,15 +286,21 @@ function classifyStatement(
   const cleaned = stripSqlCommentsAndStrings(stmt.text).trim();
 
   // CREATE [OR REPLACE] [TEMP|TEMPORARY] FUNCTION|PROCEDURE name(params) [RETURNS type]
-  const routineMatch = cleaned.match(
-    /^CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP(?:ORARY)?\s+)?(?:FUNCTION|PROCEDURE)\s+([A-Za-z_"`\[][\w$."`\]]*)\s*\(([^)]*)\)(?:\s+RETURNS\s+([^\s;]+(?:\s+[^\s(;]+)?))?/i,
+  const routineHead = cleaned.match(
+    /^CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP(?:ORARY)?\s+)?(?:FUNCTION|PROCEDURE)\s+([A-Za-z_"`\[][\w$."`\]]*)\s*\(/i,
   );
-  if (routineMatch) {
-    const name = stripSchemaAndQuotes(routineMatch[1]!);
-    const rawParams = routineMatch[2]!.trim();
-    const params = rawParams ? rawParams.split(",").map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean) : [];
-    const returnType = routineMatch[3]?.trim();
-    return { name, exported: true, params, ...(returnType ? { returnType } : {}) };
+  if (routineHead) {
+    const parenIdx = routineHead[0].length - 1;
+    const parens = extractBalancedParens(cleaned, parenIdx);
+    if (parens) {
+      const name = stripSchemaAndQuotes(routineHead[1]!);
+      const rawParams = parens.content.trim();
+      const params = rawParams ? splitTopLevelCommas(rawParams) : [];
+      const after = cleaned.slice(parens.endIdx + 1);
+      const retMatch = after.match(/^\s*RETURNS\s+([^\s;]+(?:\s+(?!AS\b|LANGUAGE\b)[^\s(;]+)?)/i);
+      const returnType = retMatch?.[1]?.trim();
+      return { name, exported: true, params, ...(returnType ? { returnType } : {}) };
+    }
   }
 
   // CREATE [OR REPLACE] [MATERIALIZED] VIEW name

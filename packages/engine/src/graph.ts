@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { Unit } from "./types.js";
 
 /**
@@ -23,23 +24,95 @@ function push(m: Map<string, Unit[]>, key: string, v: Unit) {
   else m.set(key, [v]);
 }
 
+const JS_EXTS = ["", ".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", "/index.ts", "/index.tsx", "/index.js"];
+
+function probePython(base: string, knownFiles: Set<string>): string | undefined {
+  for (const suffix of [".py", "/__init__.py"]) {
+    const candidate = `${base}${suffix}`;
+    if (knownFiles.has(candidate)) return candidate;
+  }
+  return undefined;
+}
+
+function resolveModulePath(fromFile: string, spec: string, knownFiles: Set<string>): string | undefined {
+  const fromNorm = fromFile.replace(/\\/g, "/");
+  const fromDir = path.posix.dirname(fromNorm);
+
+  if (spec.startsWith(".")) {
+    // Python relative imports like `.repo_a` or `..pkg.mod` (no slash)
+    if (!spec.startsWith("./") && !spec.startsWith("../") && spec !== "." && spec !== "..") {
+      const dots = spec.match(/^\.+/)?.[0].length ?? 1;
+      let baseDir = fromDir;
+      for (let i = 1; i < dots; i++) baseDir = path.posix.dirname(baseDir);
+      const rest = spec.slice(dots).replace(/\./g, "/");
+      return probePython(rest ? path.posix.join(baseDir, rest) : baseDir, knownFiles);
+    }
+
+    const raw = path.posix.normalize(path.posix.join(fromDir, spec));
+    const stripped = raw.replace(/\.(?:[mc]?js|[mc]?ts|tsx|jsx)$/, "");
+    for (const base of [raw, stripped]) {
+      for (const ext of JS_EXTS) {
+        const candidate = `${base}${ext}`;
+        if (knownFiles.has(candidate)) return candidate;
+      }
+    }
+    return undefined;
+  }
+
+  // Python absolute dotted module like `pkg.repo_a`
+  if (!spec.includes("/")) {
+    return probePython(spec.replace(/\./g, "/"), knownFiles);
+  }
+  return undefined;
+}
+
 export function buildGraph(units: Unit[]): Graph {
   const byId = new Map<string, Unit>();
   const byName = new Map<string, Unit[]>();
+  const byFileAndName = new Map<string, Unit[]>();
+  const knownFiles = new Set<string>();
   for (const u of units) {
     byId.set(u.id, u);
+    knownFiles.add(u.path);
     if (u.kind === "class") continue;
-    const list = byName.get(u.name);
-    if (list) list.push(u);
-    else byName.set(u.name, [u]);
+    push(byName, u.name, u);
+    push(byFileAndName, `${u.path}\0${u.name}`, u);
   }
+  const resolvedModCache = new Map<string, string | undefined>();
+  const resolveImport = (fromFile: string, spec: string): string | undefined => {
+    const key = `${fromFile}\0${spec}`;
+    if (resolvedModCache.has(key)) return resolvedModCache.get(key);
+    const hit = resolveModulePath(fromFile, spec, knownFiles);
+    resolvedModCache.set(key, hit);
+    return hit;
+  };
+
   const callees = new Map<string, Unit[]>();
   const callers = new Map<string, Unit[]>();
   for (const u of units) {
     if (u.kind === "class") continue;
     for (const name of u.calls) {
-      for (const target of byName.get(name) ?? []) {
-        if (target.id === u.id) continue;
+      let targets: Unit[] | undefined;
+
+      // 1. Prefer same-file definition (excluding self)
+      const sameFile = byFileAndName.get(`${u.path}\0${name}`)?.filter((t) => t.id !== u.id);
+      if (sameFile && sameFile.length > 0) {
+        targets = sameFile;
+      } else if (u.imports?.[name]) {
+        // 2. Prefer imported module definition
+        const targetFile = resolveImport(u.path, u.imports[name]!);
+        if (targetFile) {
+          const imported = byFileAndName.get(`${targetFile}\0${name}`)?.filter((t) => t.id !== u.id);
+          if (imported && imported.length > 0) targets = imported;
+        }
+      }
+
+      // 3. Fallback to global name match
+      if (!targets) {
+        targets = byName.get(name)?.filter((t) => t.id !== u.id);
+      }
+
+      for (const target of targets ?? []) {
         push(callees, u.id, target);
         push(callers, target.id, u);
       }

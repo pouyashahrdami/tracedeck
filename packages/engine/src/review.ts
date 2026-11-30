@@ -3,14 +3,13 @@ import { scoreCriticality } from "./criticality.js";
 import type { Graph } from "./graph.js";
 import { computeSignals } from "./signals.js";
 import type { FileHistory } from "./fileHistory.js";
+import { TEST_PATH } from "./sourceFiles.js";
 import type { Unit } from "./types.js";
 
 /** File path -> changed line ranges (0-based, inclusive) */
 export type LineRanges = Map<string, [number, number][]>;
 
 const MAX_BLAST = 40; // blast radius is O(units) per changed unit; rank the rest by score alone
-
-const TEST_PATH = /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.[a-z]+$/i;
 
 /**
  * Ids of every function reachable from a test-file function through calls.
@@ -58,6 +57,40 @@ export function rankChangedUnits(units: Unit[], graph: Graph, changes: LineRange
     .filter((u) => u.kind !== "class" && changes.get(u.path)?.some(([a, b]) => a <= u.endLine && b >= u.startLine))
     .map((u) => ({ u, c: scoreCriticality(computeSignals(u, graph)), sens: computeSignals(u, graph).sensitive }))
     .sort((a, b) => b.c.score - a.c.score || a.u.path.localeCompare(b.u.path));
+}
+
+export interface TestImpact {
+  /** Sorted test file paths that reach at least one changed function (or were changed directly). */
+  testFiles: string[];
+  /** Changed unit id -> sorted test file paths reaching it. */
+  byUnit: Map<string, string[]>;
+}
+
+/** Test Impact Analysis: find every test file whose call chain reaches a changed unit. */
+export function impactedTests(units: Unit[], graph: Graph, changes: LineRanges): TestImpact {
+  const ranked = rankChangedUnits(units, graph, changes);
+  const allTestFiles = new Set<string>();
+  const byUnit = new Map<string, string[]>();
+
+  for (const p of changes.keys()) {
+    if (TEST_PATH.test(p)) allTestFiles.add(p);
+  }
+
+  for (const { u } of ranked) {
+    const unitTests = new Set<string>();
+    if (TEST_PATH.test(u.path)) unitTests.add(u.path);
+    const blast = blastRadius(u.id, graph);
+    for (const node of blast?.affected ?? []) {
+      if (TEST_PATH.test(node.unit.path)) unitTests.add(node.unit.path);
+    }
+    if (unitTests.size > 0) {
+      const sorted = [...unitTests].sort();
+      byUnit.set(u.id, sorted);
+      for (const f of sorted) allTestFiles.add(f);
+    }
+  }
+
+  return { testFiles: [...allTestFiles].sort(), byUnit };
 }
 
 export interface ReviewExtras {
@@ -109,6 +142,8 @@ export function buildReviewMarkdown(units: Unit[], graph: Graph, changes: LineRa
       if (why?.length) out.push(`   why: ${why.join("; ")}`);
     });
   }
+  const testImpact = impactedTests(units, graph, changes);
+  if (testImpact.testFiles.length) out.push("", "## Impacted tests", ...testImpact.testFiles.slice(0, 30).map((p) => `- ${p}`));
   if (unindexed.length) out.push("", "## Changed files with no indexed functions", ...unindexed.slice(0, 30).map((p) => `- ${p}`));
   return out.join("\n") + "\n";
 }

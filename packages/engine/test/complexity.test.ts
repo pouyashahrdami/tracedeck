@@ -103,4 +103,15 @@ function pong(n: number) { if (n > 0) ping(n - 1); }`;
     expect(c.estimatedTime).toBe("O(n^2)");
     expect(c.perfFlags).toContain("nested-loop");
   });
+
+  it("handles brace-less single-line JS/TS arrow functions without falling into Python indent mode", async () => {
+    const src = `const nested = (xs: number[][]) =>
+  xs.map((row) =>
+  row.map((cell) => cell * 2));`;
+    const [u] = await indexFile({ path: "a.ts", source: src, lang: "typescript" });
+    const c = estimateComplexity(u!);
+    expect(c.maxLoopDepth).toBe(2);
+    expect(c.estimatedTime).toBe("O(n^2)");
+    expect(c.perfFlags).toContain("nested-loop");
+  });
 });

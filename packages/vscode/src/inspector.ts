@@ -9,6 +9,7 @@ import {
 import { AI_TARGET_LABELS, getConfiguredAiTarget } from "./aiRouter.js";
 import {
   formatUnitMarkdown,
+  sameHtml,
 } from "./inspectorCore.js";
 import { renderHtml } from "./inspectorView.js";
 
@@ -154,7 +155,7 @@ export class InspectorController implements vscode.Disposable {
     const unit = graph.units.find((u) => u.id === this.currentUnitId);
     if (!unit) return;
     this.panel.title = `TraceDeck: ${unit.name}`;
-    this.panel.webview.html = renderHtml(
+    const next = renderHtml(
       unit,
       graph,
       this.cb.getCard(unit),
@@ -166,6 +167,7 @@ export class InspectorController implements vscode.Disposable {
         getCard: (u) => this.cb.getCard(u),
       },
     );
+    if (!sameHtml(this.panel.webview.html, next)) this.panel.webview.html = next;
   }
 
   dispose() {

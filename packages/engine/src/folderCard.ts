@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Graph } from "./graph.js";
+import { writeFileAtomic } from "./sourceFiles.js";
 import type { Unit } from "./types.js";
 
 export interface FolderCard {
@@ -75,7 +76,7 @@ export function createFolderStore(dir: string): FolderStore {
         model: meta.model,
         createdAt: new Date().toISOString(),
       };
-      writeFileSync(fileFor(folderPath), JSON.stringify(stored, null, 2));
+      writeFileAtomic(fileFor(folderPath), JSON.stringify(stored, null, 2));
     },
   };
 }

@@ -52,4 +52,19 @@ describe("indexSql", () => {
     expect(byName["fetch_user_orders"]!.calls).toContain("users");
     expect(byName["fetch_user_orders"]!.calls).not.toContain("user_id");
   });
+
+  it("parses routine parameters containing parentheses such as VARCHAR(255) and NUMERIC(10, 2)", async () => {
+    const sql = `CREATE FUNCTION create_invoice(email VARCHAR(255), amount NUMERIC(10, 2))
+RETURNS INT AS $$
+BEGIN
+  RETURN 1;
+END;
+$$ LANGUAGE plpgsql;`;
+    const [fn] = await indexFile({ path: "db/fn.sql", source: sql, lang: "sql" });
+    expect(fn).toMatchObject({
+      name: "create_invoice",
+      params: ["email VARCHAR(255)", "amount NUMERIC(10, 2)"],
+      returnType: "INT",
+    });
+  });
 });

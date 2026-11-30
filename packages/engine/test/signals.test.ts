@@ -62,4 +62,18 @@ export async function save(user) {
     expect(s.lineCount).toBe(5);
     expect(s.complexity).toBe(6);
   });
+
+  it("ignores sensitive keywords and branch tokens inside comments, and branch tokens in strings", async () => {
+    const units = await project({
+      "a.ts": `export function describe(name: string) {
+  // if (a && b) { db.query("SELECT * FROM users"); stripe.charges.create(); }
+  /* password token fetch execSync */
+  const label = "if you want to retry? check this || that";
+  return label + name;
+}`,
+    });
+    const s = computeSignals(units[0]!, buildGraph(units));
+    expect(s.sensitive).toEqual([]);
+    expect(s.complexity).toBe(1);
+  });
 });

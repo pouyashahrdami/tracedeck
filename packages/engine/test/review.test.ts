@@ -75,8 +75,9 @@ describe("buildReviewMarkdown", () => {
   });
   it("says what sits upstream of a change and how many callers are certain", async () => {
     const a = await indexFile({ path: "a.ts", lang: "typescript", source: `export function route() {\n  charge();\n}\nfunction charge() {\n  stripe.charge();\n}\nfunction util() {\n  return 1;\n}\n` });
-    const b = await indexFile({ path: "b.ts", lang: "typescript", source: `function util() {\n  return 2;\n}\nfunction user() {\n  util();\n}\n` });
-    const units = [...a, ...b];
+    const b = await indexFile({ path: "b.ts", lang: "typescript", source: `function util() {\n  return 2;\n}\n` });
+    const c = await indexFile({ path: "c.ts", lang: "typescript", source: `function user() {\n  util();\n}\n` });
+    const units = [...a, ...b, ...c];
     const md = buildReviewMarkdown(units, buildGraph(units), new Map([["a.ts", [[4, 4], [7, 7]] as [number, number][]]]));
     const charge = md.split("\n").find((l) => l.includes("`charge`"))!;
     const util = md.split("\n").find((l) => l.includes("`util`"))!;
