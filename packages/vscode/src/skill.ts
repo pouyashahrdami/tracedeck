@@ -13,6 +13,13 @@ description: Explain a function for the TraceDeck VS Code extension, and check w
 ## Before editing risky code
 Run \`.tracedeck/bin/tracedeck blast <function>\` (add \`--json\` for structured output). It lists everything that calls the function, the entry points it reaches, and the database, network, payment, auth or exec code on the path. \`<function>\` is a name, \`Class.method\`, or \`path#name\`; an ambiguous name prints the ids to choose from (exit 2).
 
+## Finding your way in a big repo
+Do not read directories to orient yourself. Ask the index (every command prints Markdown and takes \`--limit <n>\`):
+- \`.tracedeck/bin/tracedeck map\`: areas and which areas call which, entry points, most-leaned-on functions, high-risk functions, cycle and dead-code counts. Start here.
+- \`.tracedeck/bin/tracedeck find <text>\`: functions by name or path (camelCase, snake_case and partial words match), most-called first.
+- \`.tracedeck/bin/tracedeck hubs\`, \`dead\`, \`cycles\`: the most connected functions, functions nothing calls, circular dependencies. Calls link by name, so treat \`dead\` as candidates, not proof.
+- \`.tracedeck/bin/tracedeck tests\`: test files that reach your uncommitted changes. Run those first.
+
 ## Checking your work against the goal
 When you finish, run \`.tracedeck/bin/tracedeck review --check --scope <folder>\`, where \`<folder>\` is the folder the task was meant to touch. It ranks your uncommitted changes (new files included) by risk and exits 3, listing each violation, if any changed function is outside the folder: undo that edit or tell the user why it was needed. More rules, all enforced by \`--check\`:
 - \`--forbid any\` (or a list such as \`network,exec\`): fail if a changed function gains a database, network, filesystem, payment, auth or exec effect it did not have at HEAD.
@@ -59,10 +66,10 @@ Create the file .claude/skills/tracedeck/SKILL.md and a copy at .agents/skills/t
 ${SKILL_MD}`;
 
 /**
- * sha256 prefixes (CRLF and trailing whitespace normalized) of every released SKILL_MD under the `tracedeck` name before the current one (0.3.x). The earlier CodeAtlas skills lived in another folder.
+ * sha256 prefixes (CRLF and trailing whitespace normalized) of every released SKILL_MD under the `tracedeck` name before the current one (0.3.x, 0.4.x). The earlier CodeAtlas skills lived in another folder.
  * When you change SKILL_MD, add the previous text's hash here, or installed copies will never refresh.
  */
-const SHIPPED_BEFORE = new Set(["3a4f168be4edb2da"]);
+const SHIPPED_BEFORE = new Set(["3a4f168be4edb2da", "5ef36b3ebef23419"]);
 
 export const skillHash = (text: string) => createHash("sha256").update(text.replace(/\r\n/g, "\n").trimEnd()).digest("hex").slice(0, 16);
 

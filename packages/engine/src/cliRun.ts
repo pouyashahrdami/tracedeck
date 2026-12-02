@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import {
-  buildGraph, blastRadius, indexFile, computeSignals, type SensitiveTag, type Level, formatBlastMarkdown, buildReviewMarkdown, rankChangedUnits, parseDiffRanges, findUnits, indexFiles,
+  buildGraph, blastRadius, indexFile, computeSignals, type SensitiveTag, type Level, formatBlastMarkdown, buildReviewMarkdown, impactedTests, buildMapMarkdown, formatSearch, formatHubs, formatDead, formatCycles, rankChangedUnits, parseDiffRanges, findUnits, indexFiles,
   loadUnitCache, saveUnitCache, EXT_LANG, IGNORED_DIRS, GENERATED, SECRET, MAX_FILE_BYTES, type IndexFilesInput,
 } from "./index.js";
 
@@ -11,7 +11,14 @@ const VERSION = process.env.TRACEDECK_VERSION ?? "dev"; // the bundle bakes in t
 const USAGE = `usage: tracedeck <command> [options]
   blast <function>   what breaks if this function changes (name, Class.method, or path#name)
   review             uncommitted changes (vs HEAD, new files included), riskiest function first
+  tests              test files that reach your uncommitted changes (run these first)
+  map                orientation for a big repo: areas, entry points, hubs, risky code, health
+  find <text>        functions whose name or path matches (camelCase, snake_case and partial words)
+  hubs               the most connected functions
+  dead               functions nothing calls and exports nobody uses
+  cycles             circular dependencies between files and functions
 options:
+  --limit <n>        cap the list (find, hubs, dead, cycles, map)
   --json             structured output (blast)
   --scope <dir>      the folder this task is meant to touch (review): changes elsewhere are flagged
   --forbid <tags>    new effects not allowed (review): any, or a list of database,network,filesystem,payment,auth,exec.
@@ -109,16 +116,16 @@ export async function run(argv: string[], cwd: string, env: Record<string, strin
     return result(2);
   };
 
-  const flags = { json: false, check: false, root: undefined as string | undefined, scope: undefined as string | undefined, forbid: undefined as string | undefined, maxRisk: undefined as string | undefined };
+  const flags = { limit: undefined as string | undefined, json: false, check: false, root: undefined as string | undefined, scope: undefined as string | undefined, forbid: undefined as string | undefined, maxRisk: undefined as string | undefined };
   const pos: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--json") flags.json = true;
     else if (a === "--check") flags.check = true;
-    else if (a === "--root" || a === "--scope" || a === "--forbid" || a === "--max-risk") {
+    else if (a === "--limit" || a === "--root" || a === "--scope" || a === "--forbid" || a === "--max-risk") {
       const v = argv[++i];
       if (!v || v.startsWith("--")) return usage();
-      flags[a === "--max-risk" ? "maxRisk" : (a.slice(2) as "root" | "scope" | "forbid")] = v;
+      flags[a === "--max-risk" ? "maxRisk" : (a.slice(2) as "root" | "scope" | "forbid" | "limit")] = v;
     } else if (a.startsWith("--")) return usage();
     else pos.push(a);
   }
@@ -126,7 +133,8 @@ export async function run(argv: string[], cwd: string, env: Record<string, strin
   const forbid = flags.forbid === undefined ? [] : flags.forbid === "any" ? [...TAGS] : flags.forbid.split(",");
   const maxRisk = flags.maxRisk?.toUpperCase() as Level | undefined;
   if (
-    (cmd !== "blast" && cmd !== "review") || (cmd === "blast" && !query) ||
+    !["blast", "review", "tests", "map", "find", "hubs", "dead", "cycles"].includes(cmd) || ((cmd === "blast" || cmd === "find") && !query) ||
+    (flags.limit !== undefined && !(Number(flags.limit) >= 1)) ||
     (flags.check && !flags.scope && !flags.forbid && !maxRisk) ||
     ((flags.forbid || maxRisk) && !flags.check) || // a rule that only prints would look like a passing gate
     forbid.some((t) => !TAGS.includes(t as SensitiveTag)) ||
@@ -143,7 +151,15 @@ export async function run(argv: string[], cwd: string, env: Record<string, strin
   }
   const { units, graph } = await loadIndex(root, warn);
 
-  if (cmd === "review") {
+  const limit = flags.limit === undefined ? undefined : Math.floor(Number(flags.limit));
+  if (cmd === "map") log(buildMapMarkdown(graph, limit));
+  else if (cmd === "find") log(formatSearch(graph, query, limit));
+  else if (cmd === "hubs") log(formatHubs(graph, limit));
+  else if (cmd === "dead") log(formatDead(graph, limit));
+  else if (cmd === "cycles") log(formatCycles(graph, limit));
+  if (["map", "find", "hubs", "dead", "cycles"].includes(cmd)) return result(0);
+
+  if (cmd === "review" || cmd === "tests") {
     let diff: string;
     try {
       // Pinned prefixes and renames off: user git config (mnemonicPrefix, noprefix) would otherwise break path matching.
@@ -156,6 +172,11 @@ export async function run(argv: string[], cwd: string, env: Record<string, strin
     // Untracked files are absent from `git diff`; every line of them is new.
     const untracked = new Set(git(root, ["ls-files", "-z", "--others", "--exclude-standard"]).split("\0"));
     for (const p of listSources(root)) if (untracked.has(p) && !changes.has(p)) changes.set(p, [[0, Number.MAX_SAFE_INTEGER]]);
+    if (cmd === "tests") {
+      const t = impactedTests(units, graph, changes);
+      log(t.testFiles.length ? t.testFiles.join("\n") : "no test reaches the changed functions");
+      return result(0);
+    }
     log(buildReviewMarkdown(units, graph, changes, { scope: flags.scope }));
     if (flags.check) {
       const ranked = rankChangedUnits(units, graph, changes);

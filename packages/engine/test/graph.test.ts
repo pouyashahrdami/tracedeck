@@ -54,3 +54,13 @@ export function run() { return save(); }`,
     expect(callees).toEqual(["pkg/repo_a.py#save"]);
   });
 });
+
+describe("builtin method names", () => {
+  it("does not link array.push() to a project function named push, but still honors same-file and imported ones", () => {
+    const mk = (path: string, name: string, calls: string[], imports?: Record<string, string>) =>
+      ({ id: `${path}#${name}`, name, qualifiedName: name, kind: "function", path, startLine: 0, endLine: 1, bodyHash: "", exported: true, calls, body: "", imports }) as Unit;
+    const units = [mk("a.ts", "push", []), mk("b.ts", "run", ["push"]), mk("c.ts", "go", ["push"], { push: "./a" }), mk("a.ts", "self", ["push"])];
+    const g = buildGraph(units);
+    expect(g.callersOf("a.ts#push").map((u) => u.id).sort()).toEqual(["a.ts#self", "c.ts#go"]);
+  });
+});

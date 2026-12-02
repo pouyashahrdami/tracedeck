@@ -24,6 +24,16 @@ function push(m: Map<string, Unit[]>, key: string, v: Unit) {
   else m.set(key, [v]);
 }
 
+/**
+ * Method names of built-in collections, strings and promises. A call to one of these with no same-file or imported match is
+ * almost always `array.push(x)`, not the project function that happens to share the name, so the global fallback skips it.
+ */
+const BUILTIN_METHODS = new Set([
+  "push", "pop", "shift", "unshift", "slice", "splice", "concat", "join", "map", "filter", "reduce", "forEach", "find", "some", "every",
+  "includes", "indexOf", "sort", "reverse", "keys", "values", "entries", "get", "set", "has", "add", "delete", "clear", "append", "extend",
+  "update", "items", "split", "trim", "replace", "match", "test", "then", "catch", "finally", "toString",
+]);
+
 const JS_EXTS = ["", ".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", "/index.ts", "/index.tsx", "/index.js"];
 
 function probePython(base: string, knownFiles: Set<string>): string | undefined {
@@ -108,7 +118,7 @@ export function buildGraph(units: Unit[]): Graph {
       }
 
       // 3. Fallback to global name match
-      if (!targets) {
+      if (!targets && !BUILTIN_METHODS.has(name)) {
         targets = byName.get(name)?.filter((t) => t.id !== u.id);
       }
 

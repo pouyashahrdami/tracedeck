@@ -159,3 +159,33 @@ describe("roots, worktrees and parallel callers", () => {
     expect(() => JSON.parse(readFileSync(path.join(repo, ".tracedeck", "units.json"), "utf8"))).not.toThrow();
   });
 });
+
+describe("exploration commands", () => {
+  it("map orients: areas, entry points, health", async () => {
+    const r = await cli(["map"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("# Codebase map");
+    expect(r.out).toContain("main");
+    expect(r.out).toContain("## Health");
+  });
+
+  it("find matches partial and cased names, hubs and dead list, limit validates", async () => {
+    expect((await cli(["find", "PAY"])).out).toContain("billing/pay.ts:1");
+    expect((await cli(["find", "zzz"])).out).toContain("No function matches");
+    expect((await cli(["hubs", "--limit", "1"])).out).toContain("pay");
+    expect((await cli(["dead"])).out).toContain("Unreferenced");
+    expect((await cli(["cycles"])).out).toContain("None found");
+    expect((await cli(["find"])).code).toBe(2);
+    expect((await cli(["hubs", "--limit", "0"])).code).toBe(2);
+  });
+
+  it("tests lists test files reaching uncommitted changes", async () => {
+    put(repo, "tests/pay.test.ts", "export function t() { pay(); }\n");
+    sh(repo, "add", ".");
+    sh(repo, "commit", "-qm", "t");
+    put(repo, "billing/pay.ts", 'export function pay() { fetch("/charge2"); }\n');
+    expect((await cli(["tests"])).out.trim()).toBe("tests/pay.test.ts");
+    sh(repo, "checkout", "--", ".");
+    expect((await cli(["tests"])).out).toContain("no test reaches");
+  });
+});
