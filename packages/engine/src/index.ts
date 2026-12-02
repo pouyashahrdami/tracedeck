@@ -72,3 +72,4 @@ export { loadUnitCache, saveUnitCache } from "./unitStore.js";
 export { EXT_LANG, IGNORED_DIRS, GENERATED, SECRET, MAX_FILE_BYTES } from "./sourceFiles.js";
 export { buildMapMarkdown, searchUnits, formatSearch, formatHubs, formatDead, formatCycles, shortestCallPath, formatPath, formatFlow } from "./explore.js";
 export { parseIgnore, loadIgnore, IGNORE_FILE, type IgnoreRules } from "./ignore.js";
+export { rankImportance, type Ranked } from "./importance.js";

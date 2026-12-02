@@ -15,6 +15,7 @@ describe("watchGit", () => {
     setup();
     let calls = 0;
     stop = watchGit(dir, () => calls++, 50);
+    await wait(200); // a fresh FSEvents watch on macOS can miss changes made in its first moments
     writeFileSync(path.join(dir, "HEAD.lock"), "ref: refs/heads/b\n");
     renameSync(path.join(dir, "HEAD.lock"), path.join(dir, "HEAD"));
     writeFileSync(path.join(dir, "index"), "x");

@@ -2,8 +2,9 @@ import path from "node:path";
 import { findCycles, findDeadCode } from "./analyze.js";
 import { scoreCriticality } from "./criticality.js";
 import { detectEntryPoints } from "./flow.js";
-import { getGraphUnit, rankHubs, type Graph } from "./graph.js";
+import { getGraphUnit, type Graph } from "./graph.js";
 import { traceFlow } from "./flow.js";
+import { rankImportance } from "./importance.js";
 import { computeSignals } from "./signals.js";
 import { TEST_PATH } from "./sourceFiles.js";
 import type { Unit } from "./types.js";
@@ -11,6 +12,13 @@ import type { Unit } from "./types.js";
 const loc = (u: Unit) => `${u.path}:${u.startLine + 1}`;
 const fmt = (u: Unit, note?: string) => `- \`${u.qualifiedName}\` (${loc(u)})${note ? `: ${note}` : ""}`;
 const fns = (graph: Graph) => graph.units.filter((u) => u.kind !== "class");
+
+/** `--focus` is a file, a folder prefix, or a function name; a unit is in focus when its path starts with it or its name equals it. */
+const focusMatcher = (focus?: string) => {
+  if (!focus) return undefined;
+  const prefix = focus.replace(/^\.?\/+/, "");
+  return (u: Unit) => u.path === prefix || u.path.startsWith(prefix.endsWith("/") ? prefix : prefix + "/") || u.qualifiedName === focus || u.name === focus;
+};
 
 /** Folder at `depth` path segments (`packages/engine/src/x.ts` at 2 -> `packages/engine`); root files group under `.`. */
 function folderOf(p: string, depth: number): string {
@@ -35,7 +43,7 @@ function areaDepth(files: string[]): number {
 }
 
 /** Orientation for a codebase too big to read: areas, entry points, what everything leans on, what is risky. */
-export function buildMapMarkdown(graph: Graph, limit = 8): string {
+export function buildMapMarkdown(graph: Graph, limit = 8, focus?: string): string {
   const all = fns(graph);
   const files = [...new Set(graph.units.map((u) => u.path))];
   const tests = files.filter((f) => TEST_PATH.test(f)).length;
@@ -65,8 +73,8 @@ export function buildMapMarkdown(graph: Graph, limit = 8): string {
 
   const entries = detectEntryPoints(graph, graph.units, limit);
   if (entries.length) out.push("", "## Entry points", ...entries.map((e) => fmt(e.unit, e.reason)));
-  const hubs = rankHubs(graph, limit);
-  if (hubs.length) out.push("", "## What everything leans on", ...hubs.map((h) => fmt(h.unit, `${h.callers} callers, ${h.callees} callees`)));
+  const important = rankImportance(graph, { limit, focus: focusMatcher(focus) });
+  if (important.length) out.push("", focus ? `## What matters around \`${focus}\`` : "## What everything leans on", ...important.map((h) => fmt(h.unit, `${graph.callersOf(h.unit.id).length} callers, ${graph.calleesOf(h.unit.id).length} callees`)));
 
   const risky = all
     .map((u) => ({ u, c: scoreCriticality(computeSignals(u, graph)) }))
@@ -102,8 +110,8 @@ export function formatSearch(graph: Graph, query: string, limit = 20): string {
 }
 
 export function formatHubs(graph: Graph, limit = 20): string {
-  const hubs = rankHubs(graph, limit);
-  return ["# Most connected functions", "", ...hubs.map((h) => fmt(h.unit, `${h.callers} callers, ${h.callees} callees`))].join("\n") + "\n";
+  const ranked = rankImportance(graph, { limit });
+  return ["# Most important functions", "Ranked by PageRank over the call graph: what important code calls, not just what is called most.", "", ...ranked.map((h) => fmt(h.unit, `${graph.callersOf(h.unit.id).length} callers, ${graph.calleesOf(h.unit.id).length} callees`))].join("\n") + "\n";
 }
 
 export function formatDead(graph: Graph, limit = 50): string {

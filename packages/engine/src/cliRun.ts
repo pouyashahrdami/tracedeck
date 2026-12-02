@@ -17,10 +17,11 @@ const USAGE = `usage: tracedeck <command> [options]
   flow <function>    the call tree below a function (--up: who reaches it instead)
   path <from> <to>   the shortest chain of calls from one function to another
   find <text>        functions whose name or path matches (camelCase, snake_case and partial words)
-  hubs               the most connected functions
+  hubs               the most important functions (PageRank over the call graph)
   dead               functions nothing calls and exports nobody uses
   cycles             circular dependencies between files and functions
 options:
+  --focus <path|fn>  map: rank what matters around this file, folder or function
   --limit <n>        cap the list (find, hubs, dead, cycles, map)
   --json             structured output (blast)
   --up               flow: show callers instead of callees
@@ -130,17 +131,17 @@ export async function run(argv: string[], cwd: string, env: Record<string, strin
     return result(2);
   };
 
-  const flags = { limit: undefined as string | undefined, json: false, up: false, check: false, root: undefined as string | undefined, scope: undefined as string | undefined, forbid: undefined as string | undefined, maxRisk: undefined as string | undefined };
+  const flags = { limit: undefined as string | undefined, json: false, up: false, focus: undefined as string | undefined, check: false, root: undefined as string | undefined, scope: undefined as string | undefined, forbid: undefined as string | undefined, maxRisk: undefined as string | undefined };
   const pos: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--json") flags.json = true;
     else if (a === "--check") flags.check = true;
     else if (a === "--up") flags.up = true;
-    else if (a === "--limit" || a === "--root" || a === "--scope" || a === "--forbid" || a === "--max-risk") {
+    else if (a === "--limit" || a === "--focus" || a === "--root" || a === "--scope" || a === "--forbid" || a === "--max-risk") {
       const v = argv[++i];
       if (!v || v.startsWith("--")) return usage();
-      flags[a === "--max-risk" ? "maxRisk" : (a.slice(2) as "root" | "scope" | "forbid" | "limit")] = v;
+      flags[a === "--max-risk" ? "maxRisk" : (a.slice(2) as "root" | "scope" | "forbid" | "limit" | "focus")] = v;
     } else if (a.startsWith("--")) return usage();
     else pos.push(a);
   }
@@ -167,7 +168,7 @@ export async function run(argv: string[], cwd: string, env: Record<string, strin
   const { units, graph } = await loadIndex(root, warn);
 
   const limit = flags.limit === undefined ? undefined : Math.floor(Number(flags.limit));
-  if (cmd === "map") log(buildMapMarkdown(graph, limit));
+  if (cmd === "map") log(buildMapMarkdown(graph, limit, flags.focus));
   else if (cmd === "find") log(formatSearch(graph, query, limit));
   else if (cmd === "hubs") log(formatHubs(graph, limit));
   else if (cmd === "dead") log(formatDead(graph, limit));

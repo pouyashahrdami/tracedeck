@@ -15,7 +15,7 @@ Run \`.tracedeck/bin/tracedeck blast <function>\` (add \`--json\` for structured
 
 ## Finding your way in a big repo
 Do not read directories to orient yourself. Ask the index (every command prints Markdown and takes \`--limit <n>\`):
-- \`.tracedeck/bin/tracedeck map\`: areas and which areas call which, entry points, most-leaned-on functions, high-risk functions, cycle and dead-code counts. Start here.
+- \`.tracedeck/bin/tracedeck map\`: areas and which areas call which, entry points, most important functions (PageRank over the call graph), high-risk functions, cycle and dead-code counts. Start here. \`map --focus <file|folder|function>\` ranks what matters around the code you are about to change.
 - \`.tracedeck/bin/tracedeck find <text>\`: functions by name or path (camelCase, snake_case and partial words match), most-called first.
 - \`.tracedeck/bin/tracedeck hubs\`, \`dead\`, \`cycles\`: the most connected functions, functions nothing calls, circular dependencies. Calls link by name, so treat \`dead\` as candidates, not proof.
 - \`.tracedeck/bin/tracedeck flow <function>\` (add \`--up\` for callers) and \`path <from> <to>\`: the call tree below a function, and the shortest chain of calls between two.

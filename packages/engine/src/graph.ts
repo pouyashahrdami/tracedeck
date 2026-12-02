@@ -32,13 +32,15 @@ const BUILTIN_METHODS = new Set([
   "push", "pop", "shift", "unshift", "slice", "splice", "concat", "join", "map", "filter", "reduce", "forEach", "find", "some", "every",
   "includes", "indexOf", "sort", "reverse", "keys", "values", "entries", "get", "set", "has", "add", "delete", "clear", "append", "extend",
   "update", "items", "split", "trim", "replace", "match", "test", "then", "catch", "finally", "toString",
+  "substring", "substr", "charAt", "startsWith", "endsWith", "padStart", "padEnd", "toUpperCase", "toLowerCase", "isArray", "stringify", "parse",
+  "max", "min", "floor", "ceil", "round", "abs", "assign", "freeze", "from", "of", "all", "race", "isNaN", "isInteger",
 ]);
 
 /**
- * A name defined this many times has no useful answer for "who does `x.dispose()` call": linking to all of them gave one
+ * A name defined more than this many times has no useful answer for "who does `x.dispose()` call": linking to all of them gave one
  * VS Code `dispose` 3,000 false callers. Same-file and imported matches still link; only the global name guess is dropped.
  */
-const MAX_NAME_FANOUT = 24;
+const MAX_NAME_FANOUT = 12;
 
 const JS_EXTS = ["", ".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", "/index.ts", "/index.tsx", "/index.js"];
 
