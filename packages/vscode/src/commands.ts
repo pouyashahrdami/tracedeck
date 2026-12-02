@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import {
-  rankHubs, parseCard, blastRadius, buildTourMarkdown,
+  rankHubs, parseCard, blastRadius, buildTourMarkdown, buildMapMarkdown, formatHubs, formatDead, formatCycles,
   parseDiffRanges, buildReviewMarkdown, rankChangedUnits, createReviewStore, parseFileHistory, buildFolderPrompt, buildTreePrompt, foldersBottomUp,
   type Unit, type Graph, type CardStore, type FolderStore, type FileHistory,
 } from "../../engine/src/index.ts";
@@ -322,6 +322,19 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
       if (!(await enable())) return;
       await ensureIndex();
       await openMarkdown(buildTourMarkdown(d.graph(), d.units(), (u) => store.get(u)?.card.summary));
+    }),
+
+    vscode.commands.registerCommand("tracedeck.insights", async () => {
+      if (!(await enable())) return;
+      await ensureIndex();
+      const reports: (vscode.QuickPickItem & { build: (g: Graph) => string })[] = [
+        { label: "Codebase map", description: "areas, entry points, hubs, risky code", build: (g) => buildMapMarkdown(g) },
+        { label: "Most connected functions", description: "what everything leans on", build: (g) => formatHubs(g, 40) },
+        { label: "Unreferenced functions", description: "dead-code candidates", build: (g) => formatDead(g) },
+        { label: "Circular dependencies", description: "file and function cycles", build: (g) => formatCycles(g) },
+      ];
+      const pick = await vscode.window.showQuickPick(reports, { placeHolder: "What do you want to know about this codebase?" });
+      if (pick) await openMarkdown(pick.build(d.graph()));
     }),
 
     vscode.commands.registerCommand("tracedeck.openChat", async () => {

@@ -156,7 +156,8 @@ describe("roots, worktrees and parallel callers", () => {
     expect(new Set(results.map((r) => r.out)).size).toBe(1);
     expect(results.every((r) => r.code === 0)).toBe(true);
     expect(readdirSync(path.join(repo, ".tracedeck"))).toEqual(["units.json"]);
-    expect(() => JSON.parse(readFileSync(path.join(repo, ".tracedeck", "units.json"), "utf8"))).not.toThrow();
+    const lines = readFileSync(path.join(repo, ".tracedeck", "units.json"), "utf8").trimEnd().split("\n");
+    expect(() => lines.forEach((l) => JSON.parse(l))).not.toThrow(); // header line + one line per file, none torn
   });
 });
 

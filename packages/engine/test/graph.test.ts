@@ -64,3 +64,14 @@ describe("builtin method names", () => {
     expect(g.callersOf("a.ts#push").map((u) => u.id).sort()).toEqual(["a.ts#self", "c.ts#go"]);
   });
 });
+
+describe("name fan-out", () => {
+  it("drops the global name guess when too many functions share the name, but keeps imported ones", () => {
+    const mk = (path: string, name: string, calls: string[], imports?: Record<string, string>) =>
+      ({ id: `${path}#${name}`, name, qualifiedName: name, kind: "function", path, startLine: 0, endLine: 1, bodyHash: "", exported: true, calls, body: "", imports }) as Unit;
+    const dups = Array.from({ length: 30 }, (_, i) => mk(`d${i}.ts`, "dispose", []));
+    const g = buildGraph([...dups, mk("x.ts", "run", ["dispose"]), mk("y.ts", "go", ["dispose"], { dispose: "./d3" })]);
+    expect(g.calleesOf("x.ts#run")).toEqual([]);
+    expect(g.calleesOf("y.ts#go").map((u) => u.id)).toEqual(["d3.ts#dispose"]);
+  });
+});

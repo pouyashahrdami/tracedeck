@@ -111,3 +111,13 @@ export function createInvoice(total: number) { return db.query("INSERT INTO invo
     expect(inv!.writers.map((u) => u.name)).toEqual(["createInvoice"]);
   });
 });
+
+describe("findCycles on deep graphs", () => {
+  it("does not overflow the stack on a 50k-long call chain and finds the cycle closing it", () => {
+    const n = 50_000;
+    const units = Array.from({ length: n }, (_, i) => ({ id: `f${i}.ts#f${i}`, name: `f${i}`, qualifiedName: `f${i}`, kind: "function", path: `f${i}.ts`, startLine: 0, endLine: 1, bodyHash: "", exported: false, calls: [`f${(i + 1) % n}`], body: "" }) as Unit);
+    const r = findCycles(buildGraph(units));
+    expect(r.unitCycles).toHaveLength(1);
+    expect(r.unitCycles[0]).toHaveLength(n);
+  });
+});

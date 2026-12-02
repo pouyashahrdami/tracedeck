@@ -1,4 +1,5 @@
 import { getGraphUnit, type Graph } from "./graph.js";
+import { TEST_PATH } from "./sourceFiles.js";
 import type { Unit } from "./types.js";
 
 export interface EntryPoint {
@@ -29,7 +30,7 @@ export function detectEntryPoints(graph: Graph, units: Unit[], limit = 8): Entry
   const entries: EntryPoint[] = [];
 
   for (const unit of units) {
-    if (unit.kind === "class") continue;
+    if (unit.kind === "class" || unit.name === "constructor" || TEST_PATH.test(unit.path)) continue;
     const callers = graph.callersOf(unit.id);
     const callees = graph.calleesOf(unit.id);
     let score = 0;

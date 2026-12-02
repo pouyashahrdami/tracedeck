@@ -39,6 +39,7 @@ export interface CycleReport {
   fileCycles: string[][];
 }
 
+/** Iterative Tarjan: a call chain in a 20k-function repo is deeper than the JS call stack. */
 function tarjanScc(nodes: string[], neighbors: (id: string) => string[]): string[][] {
   let index = 0;
   const indices = new Map<string, number>();
@@ -47,36 +48,43 @@ function tarjanScc(nodes: string[], neighbors: (id: string) => string[]): string
   const stack: string[] = [];
   const sccs: string[][] = [];
 
-  const strongConnect = (v: string) => {
-    indices.set(v, index);
-    lowlink.set(v, index);
-    index++;
-    stack.push(v);
-    onStack.add(v);
-
-    for (const w of neighbors(v)) {
-      if (!indices.has(w)) {
-        strongConnect(w);
-        lowlink.set(v, Math.min(lowlink.get(v)!, lowlink.get(w)!));
-      } else if (onStack.has(w)) {
-        lowlink.set(v, Math.min(lowlink.get(v)!, indices.get(w)!));
+  for (const root of nodes) {
+    if (indices.has(root)) continue;
+    const work: { v: string; next: string[]; i: number }[] = [];
+    const enter = (v: string) => {
+      indices.set(v, index);
+      lowlink.set(v, index);
+      index++;
+      stack.push(v);
+      onStack.add(v);
+      work.push({ v, next: neighbors(v), i: 0 });
+    };
+    enter(root);
+    while (work.length) {
+      const frame = work[work.length - 1];
+      const { v } = frame;
+      if (frame.i < frame.next.length) {
+        const w = frame.next[frame.i++];
+        if (!indices.has(w)) enter(w);
+        else if (onStack.has(w)) lowlink.set(v, Math.min(lowlink.get(v)!, indices.get(w)!));
+        continue;
+      }
+      work.pop();
+      if (work.length) {
+        const parent = work[work.length - 1].v;
+        lowlink.set(parent, Math.min(lowlink.get(parent)!, lowlink.get(v)!));
+      }
+      if (lowlink.get(v) === indices.get(v)) {
+        const scc: string[] = [];
+        let w: string;
+        do {
+          w = stack.pop()!;
+          onStack.delete(w);
+          scc.push(w);
+        } while (w !== v);
+        if (scc.length >= 2) sccs.push(scc.sort());
       }
     }
-
-    if (lowlink.get(v) === indices.get(v)) {
-      const scc: string[] = [];
-      let w: string;
-      do {
-        w = stack.pop()!;
-        onStack.delete(w);
-        scc.push(w);
-      } while (w !== v);
-      if (scc.length >= 2) sccs.push(scc.sort());
-    }
-  };
-
-  for (const n of nodes) {
-    if (!indices.has(n)) strongConnect(n);
   }
   return sccs;
 }

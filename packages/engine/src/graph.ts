@@ -34,6 +34,12 @@ const BUILTIN_METHODS = new Set([
   "update", "items", "split", "trim", "replace", "match", "test", "then", "catch", "finally", "toString",
 ]);
 
+/**
+ * A name defined this many times has no useful answer for "who does `x.dispose()` call": linking to all of them gave one
+ * VS Code `dispose` 3,000 false callers. Same-file and imported matches still link; only the global name guess is dropped.
+ */
+const MAX_NAME_FANOUT = 24;
+
 const JS_EXTS = ["", ".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", "/index.ts", "/index.tsx", "/index.js"];
 
 function probePython(base: string, knownFiles: Set<string>): string | undefined {
@@ -119,7 +125,8 @@ export function buildGraph(units: Unit[]): Graph {
 
       // 3. Fallback to global name match
       if (!targets && !BUILTIN_METHODS.has(name)) {
-        targets = byName.get(name)?.filter((t) => t.id !== u.id);
+        const named = byName.get(name);
+        if (named && named.length <= MAX_NAME_FANOUT) targets = named.filter((t) => t.id !== u.id);
       }
 
       for (const target of targets ?? []) {

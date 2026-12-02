@@ -41,23 +41,23 @@ export function buildMapMarkdown(graph: Graph, limit = 8): string {
   const out = ["# Codebase map", "", `${all.length} functions in ${files.length} files (${tests} test files).`];
 
   const depth = areaDepth(files.filter((f) => !TEST_PATH.test(f)));
-  const areas = new Map<string, { files: Set<string>; fns: number; out: Set<string> }>();
+  const areas = new Map<string, { files: Set<string>; fns: number; out: Map<string, number> }>();
   for (const u of all) {
     if (TEST_PATH.test(u.path)) continue;
     const key = folderOf(u.path, depth);
-    const a = areas.get(key) ?? { files: new Set(), fns: 0, out: new Set() };
+    const a = areas.get(key) ?? { files: new Set(), fns: 0, out: new Map() };
     a.files.add(u.path);
     a.fns++;
     for (const c of graph.calleesOf(u.id)) {
       const to = folderOf(c.path, depth);
-      if (to !== key && !TEST_PATH.test(c.path)) a.out.add(to);
+      if (to !== key && !TEST_PATH.test(c.path)) a.out.set(to, (a.out.get(to) ?? 0) + 1);
     }
     areas.set(key, a);
   }
   if (areas.size) {
-    out.push("", "## Areas", "Each line: folder, size, and the other areas it calls into.");
+    out.push("", "## Areas", "Each line: folder, size, and the other areas it calls into most.");
     for (const [dir, a] of [...areas].sort((x, y) => y[1].fns - x[1].fns).slice(0, limit * 2)) {
-      const deps = [...a.out].sort().slice(0, 5);
+      const deps = [...a.out].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, 5).map(([d]) => d); // heaviest dependencies first
       out.push(`- \`${dir}/\`: ${a.fns} functions in ${a.files.size} files${deps.length ? `; uses ${deps.map((d) => `\`${d}/\``).join(", ")}` : ""}`);
     }
   }

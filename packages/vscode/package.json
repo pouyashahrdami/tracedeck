@@ -122,6 +122,7 @@
       { "command": "tracedeck.reviewChanges", "title": "TraceDeck: Review uncommitted changes (highest risk first)" },
       { "command": "tracedeck.reviewScope", "title": "TraceDeck: Review uncommitted changes within a folder (flag edits outside it)" },
       { "command": "tracedeck.markReviewed", "title": "TraceDeck: Mark all changed functions as reviewed" },
+      { "command": "tracedeck.insights", "title": "TraceDeck: Codebase insights (map, hubs, dead code, cycles)" },
       { "command": "tracedeck.tour", "title": "TraceDeck: Generate Day 1 tour" },
       { "command": "tracedeck.filterExplorer", "title": "TraceDeck: Filter tree", "icon": "$(filter)" },
       { "command": "tracedeck.refreshSidebar", "title": "TraceDeck: Refresh", "icon": "$(refresh)" },
