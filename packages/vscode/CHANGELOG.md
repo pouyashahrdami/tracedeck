@@ -14,6 +14,7 @@ Built for big repos. Stress-tested on `microsoft/vscode` (22k files, 134k functi
 - **Importance ranking.** `map` and `hubs` rank by PageRank over the call graph (what important code calls) instead of raw caller counts, the approach coding-agent repo maps use. On VS Code the top results went from `isArray` and `substring` to `localize` and `toDisposable`. More built-in method names (`substring`, `stringify`, `max`, ...) are no longer linked to same-named project functions.
 - **Entry points** skip constructors and test files.
 - **Agent CLI, orientation.** `tracedeck map` (areas and who calls whom, entry points, most important functions, high-risk code, cycle and dead-code counts), `find <text>`, `hubs`, `dead`, `cycles`, `flow <fn> [--up]`, `path <from> <to>`, and `tests` (test files that reach your uncommitted changes). `--limit <n>` caps lists. `map --focus <file|folder|function>` ranks what matters around the code you are about to change. The installed skill teaches agents to start with `map`.
+- **Review a whole branch.** `review --base main` (and `tests --base main`) compare with where the branch left `main`, so committed work counts, and `--forbid` judges new effects against that base.
 - **Editor.** "TraceDeck: Codebase insights" (map, hubs, dead code, cycles) and two new tree views: Entry points and Unused (candidates). The extension now activates on Go, Rust and Java files.
 - **Tests.** `npm run smoke` loads the built extension in a real VS Code and checks it activates.
 

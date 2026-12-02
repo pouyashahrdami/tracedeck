@@ -11,7 +11,7 @@ const VERSION = process.env.TRACEDECK_VERSION ?? "dev"; // the bundle bakes in t
 
 const USAGE = `usage: tracedeck <command> [options]
   blast <function>   what breaks if this function changes (name, Class.method, or path#name)
-  review             uncommitted changes (vs HEAD, new files included), riskiest function first
+  review             uncommitted changes (vs HEAD, new files included), riskiest function first; --base <ref> reviews a whole branch
   tests              test files that reach your uncommitted changes (run these first)
   map                orientation for a big repo: areas, entry points, hubs, risky code, health
   flow <function>    the call tree below a function (--up: who reaches it instead)
@@ -23,6 +23,7 @@ const USAGE = `usage: tracedeck <command> [options]
 options:
   --focus <path|fn>  map: rank what matters around this file, folder or function
   --limit <n>        cap the list (find, hubs, dead, cycles, map)
+  --base <ref>       review/tests: compare with where this branch left <ref> (e.g. main) instead of HEAD, so committed work on the branch is included
   --json             structured output (blast)
   --up               flow: show callers instead of callees
   --scope <dir>      the folder this task is meant to touch (review): changes elsewhere are flagged
@@ -85,11 +86,11 @@ const TAGS: readonly SensitiveTag[] = ["database", "network", "filesystem", "pay
 const LEVEL_RANK: Record<Level, number> = { LOW: 0, MEDIUM: 1, HIGH: 2 };
 
 /** Effect tags per unit id as of HEAD; an empty map when the file did not exist or cannot be parsed there. */
-async function headTags(root: string, rel: string): Promise<Map<string, Set<SensitiveTag>>> {
+async function headTags(root: string, rel: string, ref: string): Promise<Map<string, Set<SensitiveTag>>> {
   const lang = EXT_LANG[path.extname(rel)];
   let source: string;
   try {
-    source = git(root, ["show", `HEAD:./${rel}`]);
+    source = git(root, ["show", `${ref}:./${rel}`]);
   } catch (err) {
     // Only "no such file at HEAD" means a new file; anything else must not read as "every effect is new".
     if (/does not exist|exists on disk, but not in/.test(String((err as { stderr?: unknown }).stderr))) return new Map();
@@ -131,17 +132,17 @@ export async function run(argv: string[], cwd: string, env: Record<string, strin
     return result(2);
   };
 
-  const flags = { limit: undefined as string | undefined, json: false, up: false, focus: undefined as string | undefined, check: false, root: undefined as string | undefined, scope: undefined as string | undefined, forbid: undefined as string | undefined, maxRisk: undefined as string | undefined };
+  const flags = { limit: undefined as string | undefined, json: false, up: false, base: undefined as string | undefined, focus: undefined as string | undefined, check: false, root: undefined as string | undefined, scope: undefined as string | undefined, forbid: undefined as string | undefined, maxRisk: undefined as string | undefined };
   const pos: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--json") flags.json = true;
     else if (a === "--check") flags.check = true;
     else if (a === "--up") flags.up = true;
-    else if (a === "--limit" || a === "--focus" || a === "--root" || a === "--scope" || a === "--forbid" || a === "--max-risk") {
+    else if (a === "--limit" || a === "--focus" || a === "--base" || a === "--root" || a === "--scope" || a === "--forbid" || a === "--max-risk") {
       const v = argv[++i];
       if (!v || v.startsWith("--")) return usage();
-      flags[a === "--max-risk" ? "maxRisk" : (a.slice(2) as "root" | "scope" | "forbid" | "limit" | "focus")] = v;
+      flags[a === "--max-risk" ? "maxRisk" : (a.slice(2) as "root" | "scope" | "forbid" | "limit" | "focus" | "base")] = v;
     } else if (a.startsWith("--")) return usage();
     else pos.push(a);
   }
@@ -177,11 +178,20 @@ export async function run(argv: string[], cwd: string, env: Record<string, strin
 
   if (cmd === "review" || cmd === "tests") {
     let diff: string;
+    let baseRef = "HEAD";
+    if (flags.base) {
+      try {
+        baseRef = git(root, ["merge-base", flags.base, "HEAD"]).trim();
+      } catch {
+        warn(`no common ancestor with "${flags.base}"`);
+        return result(1);
+      }
+    }
     try {
       // Pinned prefixes and renames off: user git config (mnemonicPrefix, noprefix) would otherwise break path matching.
-      diff = git(root, ["-c", "core.quotePath=false", "diff", "-U0", "--relative", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "HEAD"]);
+      diff = git(root, ["-c", "core.quotePath=false", "diff", "-U0", "--relative", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", baseRef]);
     } catch {
-      warn("cannot diff against HEAD (no commits yet?)");
+      warn(`cannot diff against ${flags.base ?? "HEAD"} (no commits yet, or no such ref?)`);
       return result(1);
     }
     const changes = parseDiffRanges(diff);
@@ -207,7 +217,7 @@ export async function run(argv: string[], cwd: string, env: Record<string, strin
       if (forbid.length) {
         const before = new Map<string, Map<string, Set<SensitiveTag>>>();
         for (const r of ranked) {
-          if (!before.has(r.u.path)) before.set(r.u.path, await headTags(root, r.u.path));
+          if (!before.has(r.u.path)) before.set(r.u.path, await headTags(root, r.u.path, baseRef));
           const had = before.get(r.u.path)!.get(r.u.id) ?? new Set<SensitiveTag>();
           const gained = r.sens.filter((t) => forbid.includes(t) && !had.has(t));
           if (gained.length) violations.push(`new effect ${gained.join(", ")}: ${r.u.qualifiedName} (${r.u.path})`);

@@ -211,3 +211,21 @@ describe("flow and path", () => {
     expect((await cli(["path", "main", "nope"])).code).toBe(1);
   });
 });
+
+describe("--base", () => {
+  it("reviews work already committed on the branch", async () => {
+    sh(repo, "tag", "base");
+    put(repo, "billing/pay.ts", 'export function pay() { fetch("/charge"); fetch("/audit"); }\n');
+    sh(repo, "commit", "-qam", "more");
+    expect((await cli(["review"])).out).not.toContain("billing/pay.ts");
+    const r = await cli(["review", "--base", "base"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("billing/pay.ts");
+    expect((await cli(["review", "--base", "no-such-ref"])).code).toBe(1);
+    // a rule is judged against the base too: the committed edit added nothing forbidden, a new exec would
+    expect((await cli(["review", "--base", "base", "--check", "--forbid", "exec"])).code).toBe(0);
+    put(repo, "billing/pay.ts", 'export function pay() { fetch("/charge"); execSync("rm"); }\n');
+    sh(repo, "commit", "-qam", "exec");
+    expect((await cli(["review", "--base", "base", "--check", "--forbid", "exec"])).code).toBe(3);
+  });
+});

@@ -27,7 +27,7 @@ Vendored or generated folders drown real code: list them in a \`.tracedeckignore
 When you finish, run \`.tracedeck/bin/tracedeck review --check --scope <folder>\`, where \`<folder>\` is the folder the task was meant to touch. It ranks your uncommitted changes (new files included) by risk and exits 3, listing each violation, if any changed function is outside the folder: undo that edit or tell the user why it was needed. More rules, all enforced by \`--check\`:
 - \`--forbid any\` (or a list such as \`network,exec\`): fail if a changed function gains a database, network, filesystem, payment, auth or exec effect it did not have at HEAD.
 - \`--max-risk medium\`: fail if a changed function scores above that level.
-Without \`--check\` it only lists.
+Without \`--check\` it only lists. Add \`--base main\` (any ref) to judge everything this branch changed since it left \`main\`, committed work included, instead of only uncommitted edits; \`tests --base main\` does the same for tests.
 
 ## Subagents and git worktrees
 \`.tracedeck/\` is git-ignored, so a worktree checkout does not have the launcher. Use the main checkout's: \`"$(git rev-parse --git-common-dir)/../.tracedeck/bin/tracedeck"\`. It still indexes the worktree you run it from, so you see your own edits. Parallel runs are safe. The launcher exists once the extension has indexed the project.
