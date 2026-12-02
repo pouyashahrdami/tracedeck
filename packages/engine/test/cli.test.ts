@@ -190,3 +190,11 @@ describe("exploration commands", () => {
     expect((await cli(["tests"])).out).toContain("no test reaches");
   });
 });
+
+describe(".tracedeckignore", () => {
+  it("keeps listed folders out of every command", async () => {
+    expect((await cli(["find", "pay"])).out).toContain("billing/pay.ts");
+    put(repo, ".tracedeckignore", "billing/\n");
+    expect((await cli(["find", "pay"])).out).toContain("No function matches");
+  });
+});

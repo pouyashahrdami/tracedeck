@@ -70,3 +70,4 @@ export { parseFileHistory, type FileHistory } from "./fileHistory.js";
 export { loadUnitCache, saveUnitCache } from "./unitStore.js";
 export { EXT_LANG, IGNORED_DIRS, GENERATED, SECRET, MAX_FILE_BYTES } from "./sourceFiles.js";
 export { buildMapMarkdown, searchUnits, formatSearch, formatHubs, formatDead, formatCycles } from "./explore.js";
+export { parseIgnore, loadIgnore, IGNORE_FILE, type IgnoreRules } from "./ignore.js";

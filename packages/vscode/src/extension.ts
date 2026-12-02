@@ -6,7 +6,7 @@ import {
   indexFiles, buildGraph, computeSignals, scoreCriticality, packContext, buildPrompt, buildFollowUpPrompt,
   ingestInbox, unitKey, createCardStore,
   createFolderStore, ingestFolderInbox, loadUnitCache, saveUnitCache,
-  EXT_LANG, IGNORED_DIRS, GENERATED, SECRET, MAX_FILE_BYTES,
+  EXT_LANG, IGNORED_DIRS, GENERATED, SECRET, MAX_FILE_BYTES, loadIgnore, IGNORE_FILE,
   type Unit, type Lang, type Graph, type IndexFilesInput, type UnitCache, type Card, type CardStore, type FolderStore,
 } from "../../engine/src/index.ts";
 import { InspectorController, type InspectorCallbacks } from "./inspector.ts";
@@ -26,7 +26,7 @@ const LANG: Record<string, Lang> = {
   javascript: "javascript", javascriptreact: "javascript", python: "python", sql: "sql",
   go: "go", rust: "rust", java: "java",
 };
-const IGNORE = `**/{${IGNORED_DIRS.join(",")}}/**`;
+const excludeGlob = (extra: string[]) => `{${[...IGNORED_DIRS.map((d) => `**/${d}/**`), ...extra].join(",")}}`;
 const CONSENT_KEY = "tracedeck.consent";
 const DEFAULT_MAX_FILES = 10000;
 const CACHE_SAVE_DELAY_MS = 20_000; // a save of one file must not rewrite a big repo's whole cache
@@ -231,14 +231,16 @@ export function activate(ctx: vscode.ExtensionContext) {
       }
     }
   };
+  let userIgnore = loadIgnore(root.fsPath);
   async function reindex() {
     const gen = ++reindexGen;
     indexState = "indexing";
     updateStatusBar();
+    userIgnore = loadIgnore(root!.fsPath); // re-read so an edit to .tracedeckignore applies on the next index
     const maxFiles = Math.max(1000, vscode.workspace.getConfiguration("tracedeck").get<number>("maxFiles", DEFAULT_MAX_FILES));
-    const found = await vscode.workspace.findFiles("**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,sql,go,rs,java}", IGNORE, maxFiles);
+    const found = await vscode.workspace.findFiles("**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,sql,go,rs,java}", excludeGlob(userIgnore.dirGlobs), maxFiles);
     if (found.length >= maxFiles) warn(`indexed only the first ${maxFiles} files; the rest are not covered. Raise "tracedeck.maxFiles" to cover more (uses more memory).`);
-    const files = found.filter((u) => !SECRET.test(u.fsPath) && !GENERATED.test(u.fsPath));
+    const files = found.filter((u) => !SECRET.test(u.fsPath) && !GENERATED.test(u.fsPath) && !userIgnore.ignores(toRel(u.fsPath)));
     const inputs: IndexFilesInput[] = [];
     const failed: string[] = [];
     const tooBig: string[] = [];
@@ -308,7 +310,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     await indexing;
     const lang = EXT_LANG[path.extname(fsPath)];
     const rel = toRel(fsPath);
-    if (!lang || SECRET.test(fsPath) || GENERATED.test(fsPath) || rel.split("/").some((seg) => IGNORED_DIRS.includes(seg))) return;
+    if (!lang || SECRET.test(fsPath) || GENERATED.test(fsPath) || rel.split("/").some((seg) => IGNORED_DIRS.includes(seg)) || userIgnore.ignores(rel)) return;
     const gen = ++reindexGen;
     try {
       const st = await stat(fsPath);
@@ -463,6 +465,10 @@ export function activate(ctx: vscode.ExtensionContext) {
   ctx.subscriptions.push(
     { dispose: () => { if (saveTimer) clearTimeout(saveTimer); } },
     vscode.workspace.onDidSaveTextDocument((d) => {
+      if (consented() && path.basename(d.uri.fsPath) === IGNORE_FILE) {
+        indexing = reindex();
+        return;
+      }
       if (!consented() || !EXT_LANG[path.extname(d.uri.fsPath)]) return;
       if (saveTimer) clearTimeout(saveTimer);
       saveTimer = setTimeout(() => { indexing = reindexFile(d.uri.fsPath); }, 500);

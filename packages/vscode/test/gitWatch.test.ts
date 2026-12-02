@@ -18,7 +18,9 @@ describe("watchGit", () => {
     writeFileSync(path.join(dir, "HEAD.lock"), "ref: refs/heads/b\n");
     renameSync(path.join(dir, "HEAD.lock"), path.join(dir, "HEAD"));
     writeFileSync(path.join(dir, "index"), "x");
-    await wait(300);
+    // macOS delivers fs.watch events late right after the watcher starts, so wait for the first call instead of a fixed time
+    for (let i = 0; i < 40 && calls === 0; i++) await wait(50);
+    await wait(300); // then long enough for a second, wrongly separate call to show up
     expect(calls).toBe(1);
   });
 

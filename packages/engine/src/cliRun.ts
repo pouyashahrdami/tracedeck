@@ -3,7 +3,7 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import {
   buildGraph, blastRadius, indexFile, computeSignals, type SensitiveTag, type Level, formatBlastMarkdown, buildReviewMarkdown, impactedTests, buildMapMarkdown, formatSearch, formatHubs, formatDead, formatCycles, rankChangedUnits, parseDiffRanges, findUnits, indexFiles,
-  loadUnitCache, saveUnitCache, EXT_LANG, IGNORED_DIRS, GENERATED, SECRET, MAX_FILE_BYTES, type IndexFilesInput,
+  loadUnitCache, saveUnitCache, EXT_LANG, IGNORED_DIRS, GENERATED, SECRET, MAX_FILE_BYTES, loadIgnore, type IndexFilesInput,
 } from "./index.js";
 
 const VERSION = process.env.TRACEDECK_VERSION ?? "dev"; // the bundle bakes in the extension version; see build.mjs
@@ -38,9 +38,10 @@ const git = (cwd: string, args: string[]) => execFileSync("git", args, { cwd, en
 
 function listSources(root: string): string[] {
   const ignored = new Set(IGNORED_DIRS);
+  const rules = loadIgnore(root);
   return git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
     .split("\0")
-    .filter((p) => p && EXT_LANG[path.extname(p)] && !GENERATED.test(p) && !SECRET.test(p) && !p.split("/").some((s) => ignored.has(s)));
+    .filter((p) => p && EXT_LANG[path.extname(p)] && !GENERATED.test(p) && !SECRET.test(p) && !p.split("/").some((s) => ignored.has(s)) && !rules.ignores(p));
 }
 
 async function loadIndex(root: string, warn: (m: string) => void) {
