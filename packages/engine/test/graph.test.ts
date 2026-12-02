@@ -59,9 +59,10 @@ describe("builtin method names", () => {
   it("does not link array.push() to a project function named push, but still honors same-file and imported ones", () => {
     const mk = (path: string, name: string, calls: string[], imports?: Record<string, string>) =>
       ({ id: `${path}#${name}`, name, qualifiedName: name, kind: "function", path, startLine: 0, endLine: 1, bodyHash: "", exported: true, calls, body: "", imports }) as Unit;
-    const units = [mk("a.ts", "push", []), mk("b.ts", "run", ["push"]), mk("c.ts", "go", ["push"], { push: "./a" }), mk("a.ts", "self", ["push"])];
+    const units = [mk("lib/a.ts", "push", []), mk("app/b.ts", "run", ["push"]), mk("app/c.ts", "go", ["push"], { push: "../lib/a" }), mk("lib/a.ts", "self", ["push"]), mk("lib/d.ts", "near", ["push"])];
     const g = buildGraph(units);
-    expect(g.callersOf("a.ts#push").map((u) => u.id).sort()).toEqual(["a.ts#self", "c.ts#go"]);
+    // app/b.ts: array.push, dropped. lib/d.ts: same folder as the definition, kept (Go/Java same-package calls)
+    expect(g.callersOf("lib/a.ts#push").map((u) => u.id).sort()).toEqual(["app/c.ts#go", "lib/a.ts#self", "lib/d.ts#near"]);
   });
 });
 
@@ -69,9 +70,10 @@ describe("name fan-out", () => {
   it("drops the global name guess when too many functions share the name, but keeps imported ones", () => {
     const mk = (path: string, name: string, calls: string[], imports?: Record<string, string>) =>
       ({ id: `${path}#${name}`, name, qualifiedName: name, kind: "function", path, startLine: 0, endLine: 1, bodyHash: "", exported: true, calls, body: "", imports }) as Unit;
-    const dups = Array.from({ length: 30 }, (_, i) => mk(`d${i}.ts`, "dispose", []));
-    const g = buildGraph([...dups, mk("x.ts", "run", ["dispose"]), mk("y.ts", "go", ["dispose"], { dispose: "./d3" })]);
-    expect(g.calleesOf("x.ts#run")).toEqual([]);
-    expect(g.calleesOf("y.ts#go").map((u) => u.id)).toEqual(["d3.ts#dispose"]);
+    const dups = Array.from({ length: 30 }, (_, i) => mk(`d${i}/f.ts`, "dispose", []));
+    const g = buildGraph([...dups, mk("x/x.ts", "run", ["dispose"]), mk("d3/g.ts", "near", ["dispose"]), mk("y/y.ts", "go", ["dispose"], { dispose: "../d3/f" })]);
+    expect(g.calleesOf("x/x.ts#run")).toEqual([]);
+    expect(g.calleesOf("d3/g.ts#near").map((u) => u.id)).toEqual(["d3/f.ts#dispose"]);
+    expect(g.calleesOf("y/y.ts#go").map((u) => u.id)).toEqual(["d3/f.ts#dispose"]);
   });
 });

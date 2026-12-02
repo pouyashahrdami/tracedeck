@@ -26,7 +26,7 @@ function push(m: Map<string, Unit[]>, key: string, v: Unit) {
 
 /**
  * Method names of built-in collections, strings and promises. A call to one of these with no same-file or imported match is
- * almost always `array.push(x)`, not the project function that happens to share the name, so the global fallback skips it.
+ * almost always `array.push(x)`, not the project function that happens to share the name, so the global fallback only trusts a match in the caller's own folder.
  */
 const BUILTIN_METHODS = new Set([
   "push", "pop", "shift", "unshift", "slice", "splice", "concat", "join", "map", "filter", "reduce", "forEach", "find", "some", "every",
@@ -38,7 +38,7 @@ const BUILTIN_METHODS = new Set([
 
 /**
  * A name defined more than this many times has no useful answer for "who does `x.dispose()` call": linking to all of them gave one
- * VS Code `dispose` 3,000 false callers. Same-file and imported matches still link; only the global name guess is dropped.
+ * VS Code `dispose` 3,000 false callers. Same-file, imported and same-folder matches still link; only the cross-folder name guess is dropped.
  */
 const MAX_NAME_FANOUT = 12;
 
@@ -126,9 +126,13 @@ export function buildGraph(units: Unit[]): Graph {
       }
 
       // 3. Fallback to global name match
-      if (!targets && !BUILTIN_METHODS.has(name)) {
+      if (!targets) {
         const named = byName.get(name);
-        if (named && named.length <= MAX_NAME_FANOUT) targets = named.filter((t) => t.id !== u.id);
+        if (named) {
+          // A common name is only trusted next to the caller (same package or folder: Go, Java and Python resolve that way without imports).
+          const guess = BUILTIN_METHODS.has(name) || named.length > MAX_NAME_FANOUT ? named.filter((t) => path.posix.dirname(t.path) === path.posix.dirname(u.path)) : named;
+          targets = guess.filter((t) => t.id !== u.id);
+        }
       }
 
       for (const target of targets ?? []) {

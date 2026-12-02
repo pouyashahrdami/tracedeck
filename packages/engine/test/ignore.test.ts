@@ -8,7 +8,7 @@ describe("parseIgnore", () => {
     expect(r.ignores("vendor/a.ts")).toBe(true);
     expect(r.ignores("app/vendor/a.ts")).toBe(true);
     expect(r.ignores("third_party/x/y.py")).toBe(true);
-    expect(r.ignores("app/third_party/y.py")).toBe(true); // "/third_party" has no inner slash, so it matches by name anywhere
+    expect(r.ignores("app/third_party/y.py")).toBe(false); // a leading slash anchors it at the root
     expect(r.ignores("src/gen/deep/a.ts")).toBe(true);
     expect(r.ignores("lib/src/gen/a.ts")).toBe(false);
     expect(r.ignores("api/user.pb.go")).toBe(true);

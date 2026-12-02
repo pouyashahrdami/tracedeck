@@ -39,9 +39,10 @@ export function parseIgnore(text: string): IgnoreRules {
     let line = raw.trim();
     if (!line || line.startsWith("#") || line.startsWith("!")) continue;
     const dirOnly = line.endsWith("/");
-    line = line.replace(/\/+$/, "").replace(/^\.?\//, "");
+    line = line.replace(/\/+$/, "");
+    const anchored = line.includes("/"); // a leading "/" counts, as in gitignore
+    line = line.replace(/^\.?\//, "");
     if (!line) continue;
-    const anchored = line.includes("/");
     const body = globToRegex(line);
     const head = anchored ? "^" : "^(?:.*/)?";
     regexes.push(new RegExp(`${head}${body}(?:/.*)?$`)); // a match also covers everything below it
@@ -53,7 +54,8 @@ export function parseIgnore(text: string): IgnoreRules {
 export function loadIgnore(root: string): IgnoreRules {
   try {
     return parseIgnore(readFileSync(path.join(root, IGNORE_FILE), "utf8"));
-  } catch {
-    return parseIgnore("");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return parseIgnore("");
+    throw err; // an unreadable ignore file must not silently index what the user excluded
   }
 }

@@ -7,7 +7,7 @@ import {
   indexFiles, buildGraph, computeSignals, scoreCriticality, packContext, buildPrompt, buildFollowUpPrompt,
   ingestInbox, unitKey, createCardStore,
   createFolderStore, ingestFolderInbox, loadUnitCache, saveUnitCache,
-  EXT_LANG, IGNORED_DIRS, GENERATED, SECRET, MAX_FILE_BYTES, loadIgnore, IGNORE_FILE, createParsePool,
+  EXT_LANG, IGNORED_DIRS, GENERATED, SECRET, MAX_FILE_BYTES, loadIgnore, parseIgnore, IGNORE_FILE, createParsePool,
   type Unit, type Lang, type Graph, type IndexFilesInput, type UnitCache, type Card, type CardStore, type FolderStore,
 } from "../../engine/src/index.ts";
 import { InspectorController, type InspectorCallbacks } from "./inspector.ts";
@@ -232,12 +232,20 @@ export function activate(ctx: vscode.ExtensionContext) {
       }
     }
   };
-  let userIgnore = loadIgnore(root.fsPath);
+  const readIgnore = () => {
+    try {
+      return loadIgnore(root.fsPath);
+    } catch (err) {
+      warn(`cannot read ${IGNORE_FILE}: ${err instanceof Error ? err.message : err}`);
+      return parseIgnore("");
+    }
+  };
+  let userIgnore = readIgnore();
   async function reindex() {
     const gen = ++reindexGen;
     indexState = "indexing";
     updateStatusBar();
-    userIgnore = loadIgnore(root!.fsPath); // re-read so an edit to .tracedeckignore applies on the next index
+    userIgnore = readIgnore(); // re-read so an edit to .tracedeckignore applies on the next index
     const maxFiles = Math.max(1000, vscode.workspace.getConfiguration("tracedeck").get<number>("maxFiles", DEFAULT_MAX_FILES));
     const found = await vscode.workspace.findFiles("**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,sql,go,rs,java}", excludeGlob(userIgnore.dirGlobs), maxFiles);
     if (found.length >= maxFiles) warn(`indexed only the first ${maxFiles} files; the rest are not covered. Raise "tracedeck.maxFiles" to cover more (uses more memory).`);

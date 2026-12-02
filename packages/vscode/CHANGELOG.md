@@ -9,7 +9,7 @@ Built for big repos. Stress-tested on `microsoft/vscode` (22k files, 134k functi
 - **Saving a file no longer rewrites the cache.** It is written 20 s after the last save and when the window closes.
 - **Progress.** The status bar shows indexing percent. `tracedeck.maxFiles` (default 10,000) replaces the hard cap.
 - **`.tracedeckignore`.** Gitignore-style list at the project root (`vendor/`, `src/gen/**`, `*.pb.go`) for code that should not be indexed. Applies in the editor and the CLI; editing the file re-indexes.
-- **Fewer false callers.** A bare call like `items.push(x)` no longer links to a project function named `push`, and a name defined in more than 12 places (`dispose`, `createInstance`) is no longer guessed across files. Same-file and imported matches are unchanged. One VS Code `dispose` had 3,000 false callers.
+- **Fewer false callers.** A bare call like `items.push(x)` no longer links to a project function named `push`, and a name defined in more than 12 places (`dispose`, `createInstance`) is no longer guessed across folders. Same-file, imported and same-folder matches are unchanged (Go and Java same-package calls still resolve). One VS Code `dispose` had 3,000 false callers.
 - **Cycle detection no longer overflows the stack** on a deep call graph (`Maximum call stack size exceeded`).
 - **Importance ranking.** `map` and `hubs` rank by PageRank over the call graph (what important code calls) instead of raw caller counts, the approach coding-agent repo maps use. On VS Code the top results went from `isArray` and `substring` to `localize` and `toDisposable`. More built-in method names (`substring`, `stringify`, `max`, ...) are no longer linked to same-named project functions.
 - **Entry points** skip constructors and test files.
