@@ -18,7 +18,10 @@ Do not read directories to orient yourself. Ask the index (every command prints 
 - \`.tracedeck/bin/tracedeck map\`: areas and which areas call which, entry points, most-leaned-on functions, high-risk functions, cycle and dead-code counts. Start here.
 - \`.tracedeck/bin/tracedeck find <text>\`: functions by name or path (camelCase, snake_case and partial words match), most-called first.
 - \`.tracedeck/bin/tracedeck hubs\`, \`dead\`, \`cycles\`: the most connected functions, functions nothing calls, circular dependencies. Calls link by name, so treat \`dead\` as candidates, not proof.
+- \`.tracedeck/bin/tracedeck flow <function>\` (add \`--up\` for callers) and \`path <from> <to>\`: the call tree below a function, and the shortest chain of calls between two.
 - \`.tracedeck/bin/tracedeck tests\`: test files that reach your uncommitted changes. Run those first.
+
+Vendored or generated folders drown real code: list them in a \`.tracedeckignore\` at the project root (one pattern per line, like \`.gitignore\`: \`vendor/\`, \`src/gen/**\`, \`*.pb.go\`).
 
 ## Checking your work against the goal
 When you finish, run \`.tracedeck/bin/tracedeck review --check --scope <folder>\`, where \`<folder>\` is the folder the task was meant to touch. It ranks your uncommitted changes (new files included) by risk and exits 3, listing each violation, if any changed function is outside the folder: undo that edit or tell the user why it was needed. More rules, all enforced by \`--check\`:

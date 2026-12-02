@@ -198,3 +198,16 @@ describe(".tracedeckignore", () => {
     expect((await cli(["find", "pay"])).out).toContain("No function matches");
   });
 });
+
+describe("flow and path", () => {
+  it("shows the call tree both ways and the shortest path", async () => {
+    expect((await cli(["flow", "main"])).out).toContain("`pay`");
+    expect((await cli(["flow", "pay", "--up"])).out).toContain("`main`");
+    const p = await cli(["path", "main", "pay"]);
+    expect(p.out).toContain("main reaches pay in 1 call");
+    expect((await cli(["path", "pay", "main"])).out).toContain("No call path");
+    expect((await cli(["path", "main"])).code).toBe(2);
+    expect((await cli(["flow", "save"])).code).toBe(2);
+    expect((await cli(["path", "main", "nope"])).code).toBe(1);
+  });
+});

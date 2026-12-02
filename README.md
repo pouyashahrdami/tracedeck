@@ -25,6 +25,12 @@ TraceDeck is a codebase intelligence engine and VS Code extension that indexes T
 
 3. Open any project, click the **TraceDeck** icon in the Activity Bar, and run **Set up AI skill** (`tracedeck.installSkill`) to install `.agents/skills/tracedeck/SKILL.md` and `.claude/skills/tracedeck/SKILL.md` in your repo.
 
+## For big codebases
+
+- `.tracedeckignore` at the project root (gitignore-style: `vendor/`, `src/gen/**`, `*.pb.go`) keeps vendored and generated code out of the index.
+- `tracedeck.maxFiles` raises the 10,000-file cap.
+- The CLI gives agents (and you) an orientation without reading folders: `map`, `find`, `hubs`, `dead`, `cycles`, `flow`, `path`, `tests`, plus `blast` and `review`. Run `.tracedeck/bin/tracedeck` with no arguments for usage.
+
 ## Development & Testing
 
 Run all unit tests and typechecks from the repo root:
@@ -32,6 +38,7 @@ Run all unit tests and typechecks from the repo root:
 ```bash
 npm test
 npm run typecheck
+npm run smoke   # loads the built extension in a real VS Code
 ```
 
 ## Publishing to the VS Code Marketplace

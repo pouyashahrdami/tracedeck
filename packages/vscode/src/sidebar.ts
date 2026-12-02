@@ -1,6 +1,6 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { computeSignals, rankHubs, scoreCriticality, type Card, type Graph, type Unit } from "../../engine/src/index.js";
+import { computeSignals, detectEntryPoints, findDeadCode, rankHubs, scoreCriticality, type Card, type Graph, type Unit } from "../../engine/src/index.js";
 import {
   LENS_LABELS,
   attentionGroups,
@@ -182,6 +182,19 @@ export class ExplorerProvider implements vscode.TreeDataProvider<vscode.TreeItem
         if (!hubs.length) return this.empty("No functions call each other yet");
         const callers = new Map(hubs.map((h) => [h.unit.id, h.callers]));
         return this.units(hubs.map((h) => h.unit), (u) => `${callers.get(u.id)} callers · `);
+      }
+      case "entries": {
+        const entries = detectEntryPoints(graph, units, 40);
+        if (!entries.length) return this.empty("No entry points detected");
+        const why = new Map(entries.map((e) => [e.unit.id, e.reason]));
+        return this.units(entries.map((e) => e.unit), (u) => `${why.get(u.id)} · `);
+      }
+      case "unused": {
+        const dead = findDeadCode(graph);
+        const out: vscode.TreeItem[] = [];
+        if (dead.unreferencedInternal.length) out.push(new GroupNode("Nothing calls these", new vscode.ThemeIcon("circle-slash"), this.units(dead.unreferencedInternal.slice(0, 300))));
+        if (dead.unusedExports.length) out.push(new GroupNode("Exported, never called here", new vscode.ThemeIcon("export"), this.units(dead.unusedExports.slice(0, 300))));
+        return out.length ? out : this.empty("Every function is called somewhere");
       }
       case "effects": {
         const buckets = groupByEffect(units, graph, (u) => this.deps.getStatus(u), (u) => this.deps.getCard(u));

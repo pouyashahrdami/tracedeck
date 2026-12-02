@@ -2,7 +2,8 @@ import path from "node:path";
 import { findCycles, findDeadCode } from "./analyze.js";
 import { scoreCriticality } from "./criticality.js";
 import { detectEntryPoints } from "./flow.js";
-import { rankHubs, type Graph } from "./graph.js";
+import { getGraphUnit, rankHubs, type Graph } from "./graph.js";
+import { traceFlow } from "./flow.js";
 import { computeSignals } from "./signals.js";
 import { TEST_PATH } from "./sourceFiles.js";
 import type { Unit } from "./types.js";
@@ -122,4 +123,38 @@ export function formatCycles(graph: Graph, limit = 20): string {
     groups.length ? ["", `## ${title} (${groups.length})`, ...groups.slice(0, limit).map((g) => `- ${g.slice(0, 8).map((x) => `\`${x}\``).join(" <-> ")}${g.length > 8 ? ` (+${g.length - 8} more)` : ""}`)] : [];
   const body = [...list("File cycles", c.fileCycles), ...list("Function cycles", c.unitCycles)];
   return ["# Circular dependencies", ...(body.length ? body : ["", "None found."])].join("\n") + "\n";
+}
+
+/** Shortest chain of calls from one function to another (breadth first), or undefined when the graph has none. */
+export function shortestCallPath(graph: Graph, fromId: string, toId: string): Unit[] | undefined {
+  const from = getGraphUnit(graph, fromId);
+  if (!from) return undefined;
+  const prev = new Map<string, string | undefined>([[fromId, undefined]]);
+  const queue = [fromId];
+  for (let i = 0; i < queue.length; i++) {
+    const id = queue[i];
+    if (id === toId) break;
+    for (const next of graph.calleesOf(id)) {
+      if (prev.has(next.id)) continue;
+      prev.set(next.id, id);
+      queue.push(next.id);
+    }
+  }
+  if (!prev.has(toId)) return undefined;
+  const chain: Unit[] = [];
+  for (let id: string | undefined = toId; id !== undefined; id = prev.get(id)) chain.push(getGraphUnit(graph, id)!);
+  return chain.reverse();
+}
+
+export function formatPath(graph: Graph, from: Unit, to: Unit): string {
+  const chain = shortestCallPath(graph, from.id, to.id);
+  if (!chain) return `No call path from \`${from.qualifiedName}\` to \`${to.qualifiedName}\` (calls link by name, so dynamic dispatch can hide one).\n`;
+  return [`# ${from.qualifiedName} reaches ${to.qualifiedName} in ${chain.length - 1} call${chain.length === 2 ? "" : "s"}`, "", ...chain.map((u, i) => `${i + 1}. \`${u.qualifiedName}\` (${loc(u)})`)].join("\n") + "\n";
+}
+
+/** Indented call tree below (or above, with `up`) a function. A repeat is marked `(again)` instead of expanded. */
+export function formatFlow(graph: Graph, start: Unit, up: boolean, depth = 3): string {
+  const t = traceFlow(graph, start.id, { direction: up ? "upstream" : "downstream", maxDepth: depth, maxSteps: 80 });
+  const lines = t.steps.slice(1).map((s) => `${"  ".repeat(s.depth - 1)}- \`${s.unit.qualifiedName}\` (${loc(s.unit)})${s.cycle ? " (cycle)" : ""}`);
+  return [`# ${up ? "Who reaches" : "What runs from"} ${start.qualifiedName}`, "", ...(lines.length ? lines : ["Nothing."]), ...(t.truncated ? ["", "(truncated at 80 lines; use `path <from> <to>` or `blast` to narrow)"] : [])].join("\n") + "\n";
 }

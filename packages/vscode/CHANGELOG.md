@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+Built for big repos. Stress-tested on `microsoft/vscode` (22k files, 134k functions).
+
+- **Index cache works at any size.** It was one JSON document, which fails past ~500 MB of text (`Invalid string length`), so a very large repo re-indexed from scratch on every start (39 s). It is now one line per file with each file's imports stored once: 853 MB became 280 MB and a warm start takes 2 s. Old caches rebuild once.
+- **Saving a file no longer rewrites the cache.** It is written 20 s after the last save and when the window closes.
+- **Progress.** The status bar shows indexing percent. `tracedeck.maxFiles` (default 10,000) replaces the hard cap.
+- **`.tracedeckignore`.** Gitignore-style list at the project root (`vendor/`, `src/gen/**`, `*.pb.go`) for code that should not be indexed. Applies in the editor and the CLI; editing the file re-indexes.
+- **Fewer false callers.** A bare call like `items.push(x)` no longer links to a project function named `push`, and a name defined in more than 24 places (`dispose`, `createInstance`) is no longer guessed across files. Same-file and imported matches are unchanged. One VS Code `dispose` had 3,000 false callers.
+- **Cycle detection no longer overflows the stack** on a deep call graph (`Maximum call stack size exceeded`).
+- **Entry points** skip constructors and test files.
+- **Agent CLI, orientation.** `tracedeck map` (areas and who calls whom, entry points, most-leaned-on functions, high-risk code, cycle and dead-code counts), `find <text>`, `hubs`, `dead`, `cycles`, `flow <fn> [--up]`, `path <from> <to>`, and `tests` (test files that reach your uncommitted changes). `--limit <n>` caps lists. The installed skill teaches agents to start with `map`.
+- **Editor.** "TraceDeck: Codebase insights" (map, hubs, dead code, cycles) and two new tree views: Entry points and Unused (candidates). The extension now activates on Go, Rust and Java files.
+- **Tests.** `npm run smoke` loads the built extension in a real VS Code and checks it activates.
+
 ## 0.4.2
 
 - **Fix `spec.startsWith is not a function`.** Calls named like `Object.prototype` members (`toString`, `constructor`, `valueOf`) in files with imports crashed indexing. Import lookup now only matches real imports.

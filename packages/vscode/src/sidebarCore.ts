@@ -308,10 +308,12 @@ export function groupByEffect(
     .sort((a, b) => b.units.length - a.units.length || a.effect.localeCompare(b.effect));
 }
 
-export type Lens = "files" | "hotspots" | "effects" | "attention" | "complexity" | "recent";
+export type Lens = "files" | "hotspots" | "entries" | "unused" | "effects" | "attention" | "complexity" | "recent";
 export const LENS_LABELS: Record<Lens, string> = {
   files: "Files",
   hotspots: "Hotspots",
+  entries: "Entry points",
+  unused: "Unused (candidates)",
   effects: "Effects",
   attention: "Needs attention",
   complexity: "Complexity & perf",

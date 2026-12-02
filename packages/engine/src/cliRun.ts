@@ -2,8 +2,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import {
-  buildGraph, blastRadius, indexFile, computeSignals, type SensitiveTag, type Level, formatBlastMarkdown, buildReviewMarkdown, impactedTests, buildMapMarkdown, formatSearch, formatHubs, formatDead, formatCycles, rankChangedUnits, parseDiffRanges, findUnits, indexFiles,
-  loadUnitCache, saveUnitCache, EXT_LANG, IGNORED_DIRS, GENERATED, SECRET, MAX_FILE_BYTES, loadIgnore, type IndexFilesInput,
+  buildGraph, blastRadius, indexFile, computeSignals, type SensitiveTag, type Level, formatBlastMarkdown, buildReviewMarkdown, impactedTests, buildMapMarkdown, formatSearch, formatHubs, formatDead, formatCycles, formatPath, formatFlow, rankChangedUnits, parseDiffRanges, findUnits, indexFiles,
+  loadUnitCache, saveUnitCache, EXT_LANG, IGNORED_DIRS, GENERATED, SECRET, MAX_FILE_BYTES, loadIgnore, type IndexFilesInput, type Unit,
 } from "./index.js";
 
 const VERSION = process.env.TRACEDECK_VERSION ?? "dev"; // the bundle bakes in the extension version; see build.mjs
@@ -13,6 +13,8 @@ const USAGE = `usage: tracedeck <command> [options]
   review             uncommitted changes (vs HEAD, new files included), riskiest function first
   tests              test files that reach your uncommitted changes (run these first)
   map                orientation for a big repo: areas, entry points, hubs, risky code, health
+  flow <function>    the call tree below a function (--up: who reaches it instead)
+  path <from> <to>   the shortest chain of calls from one function to another
   find <text>        functions whose name or path matches (camelCase, snake_case and partial words)
   hubs               the most connected functions
   dead               functions nothing calls and exports nobody uses
@@ -20,6 +22,7 @@ const USAGE = `usage: tracedeck <command> [options]
 options:
   --limit <n>        cap the list (find, hubs, dead, cycles, map)
   --json             structured output (blast)
+  --up               flow: show callers instead of callees
   --scope <dir>      the folder this task is meant to touch (review): changes elsewhere are flagged
   --forbid <tags>    new effects not allowed (review): any, or a list of database,network,filesystem,payment,auth,exec.
                      A changed function that gains one of them versus HEAD (or a new function that has one) is a violation
@@ -117,12 +120,13 @@ export async function run(argv: string[], cwd: string, env: Record<string, strin
     return result(2);
   };
 
-  const flags = { limit: undefined as string | undefined, json: false, check: false, root: undefined as string | undefined, scope: undefined as string | undefined, forbid: undefined as string | undefined, maxRisk: undefined as string | undefined };
+  const flags = { limit: undefined as string | undefined, json: false, up: false, check: false, root: undefined as string | undefined, scope: undefined as string | undefined, forbid: undefined as string | undefined, maxRisk: undefined as string | undefined };
   const pos: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--json") flags.json = true;
     else if (a === "--check") flags.check = true;
+    else if (a === "--up") flags.up = true;
     else if (a === "--limit" || a === "--root" || a === "--scope" || a === "--forbid" || a === "--max-risk") {
       const v = argv[++i];
       if (!v || v.startsWith("--")) return usage();
@@ -130,11 +134,11 @@ export async function run(argv: string[], cwd: string, env: Record<string, strin
     } else if (a.startsWith("--")) return usage();
     else pos.push(a);
   }
-  const [cmd, query] = pos;
+  const [cmd, query, query2] = pos;
   const forbid = flags.forbid === undefined ? [] : flags.forbid === "any" ? [...TAGS] : flags.forbid.split(",");
   const maxRisk = flags.maxRisk?.toUpperCase() as Level | undefined;
   if (
-    !["blast", "review", "tests", "map", "find", "hubs", "dead", "cycles"].includes(cmd) || ((cmd === "blast" || cmd === "find") && !query) ||
+    !["blast", "review", "tests", "map", "find", "hubs", "dead", "cycles", "flow", "path"].includes(cmd) || ((cmd === "blast" || cmd === "find" || cmd === "flow" || cmd === "path") && !query) || (cmd === "path" && !query2) ||
     (flags.limit !== undefined && !(Number(flags.limit) >= 1)) ||
     (flags.check && !flags.scope && !flags.forbid && !maxRisk) ||
     ((flags.forbid || maxRisk) && !flags.check) || // a rule that only prints would look like a passing gate
@@ -206,16 +210,24 @@ export async function run(argv: string[], cwd: string, env: Record<string, strin
     return result(0);
   }
 
-  const matches = findUnits(graph, query);
-  if (matches.length === 0) {
-    warn(`no function named "${query}"`);
-    return result(1);
+  const resolveOne = (q: string): Unit | undefined => {
+    const matches = findUnits(graph, q);
+    if (matches.length === 0) warn(`no function named "${q}"`);
+    else if (matches.length > 1) warn(`"${q}" is ambiguous; pass one of:\n${matches.map((u) => `  ${u.id}`).join("\n")}`);
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+  const target = resolveOne(query);
+  const target2 = cmd === "path" && target ? resolveOne(query2) : undefined;
+  if (!target || (cmd === "path" && !target2)) return result(err.includes("ambiguous") ? 2 : 1);
+  if (cmd === "flow") {
+    log(formatFlow(graph, target, flags.up));
+    return result(0);
   }
-  if (matches.length > 1) {
-    warn(`"${query}" is ambiguous; pass one of:\n${matches.map((u) => `  ${u.id}`).join("\n")}`);
-    return result(2);
+  if (cmd === "path") {
+    log(formatPath(graph, target, target2!));
+    return result(0);
   }
-  const r = blastRadius(matches[0].id, graph)!;
+  const r = blastRadius(target.id, graph)!;
   if (flags.json) {
     const ref = (u: { id: string; path: string; startLine: number }) => ({ id: u.id, path: u.path, line: u.startLine + 1 });
     log(JSON.stringify({
