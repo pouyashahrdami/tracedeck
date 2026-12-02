@@ -118,6 +118,14 @@ describe("sidebarCore", () => {
     expect(dbHits.map((h) => h.unit.id)).toEqual(["u1"]);
   });
 
+  it("keeps the exact name first and honours the limit when thousands of functions match", () => {
+    const sample: Unit[] = Array.from({ length: 5000 }, (_, i) => makeUnit({ id: `u${i}`, name: `handler${i}`, path: `src/h${i}.ts` }));
+    sample.push(makeUnit({ id: "exact", name: "handler", path: "src/exact.ts" }));
+    const hits = searchUnits(sample, "handler", getStatus, buildGraph(sample));
+    expect(hits).toHaveLength(30);
+    expect(hits[0]!.unit.id).toBe("exact");
+  });
+
   it("supports effect: and path: filters with aliases", () => {
     const sample: Unit[] = [
       makeUnit({ id: "u1", name: "saveUser", path: "src/db/user.ts" }),

@@ -211,7 +211,8 @@ export function searchUnits(
   }
   if (tokens.length === 0 && effectFilters.length === 0 && pathFilters.length === 0) return [];
   const q = tokens.join(" ");
-  const scored: { hit: SearchHit; rank: number }[] = [];
+  // Text rank first; risk (a regex pass over each body) only for the best candidates, so a one-letter query stays instant on 100k functions.
+  const matched: { unit: Unit; info: UnitStatusInfo; effects: string[]; rank: number }[] = [];
 
   for (const unit of units) {
     if (unit.kind === "class") continue;
@@ -238,13 +239,16 @@ export function searchUnits(
       if (effLow.includes(q)) rank += 15;
       if (sumLow.includes(q)) rank += 10;
     }
+    matched.push({ unit, info, effects, rank });
+  }
 
-    const { level, score } = scoreCriticality(computeSignals(unit, graph));
-    rank += Math.round(score * 0.25);
-
-    scored.push({
-      rank,
-      hit: {
+  const byName = (a: { unit: Unit }, b: { unit: Unit }) => a.unit.name.localeCompare(b.unit.name);
+  return matched
+    .sort((a, b) => b.rank - a.rank || byName(a, b))
+    .slice(0, Math.max(limit * 5, 150))
+    .map(({ unit, info, effects, rank }) => {
+      const { level, score } = scoreCriticality(computeSignals(unit, graph));
+      const hit: SearchHit = {
         unit,
         status: info.status,
         summary: info.summary,
@@ -253,12 +257,10 @@ export function searchUnits(
         callers: graph.callersOf(unit.id).length,
         callees: graph.calleesOf(unit.id).length,
         effects,
-      },
-    });
-  }
-
-  return scored
-    .sort((a, b) => b.rank - a.rank || a.hit.unit.name.localeCompare(b.hit.unit.name))
+      };
+      return { hit, rank: rank + Math.round(score * 0.25) };
+    })
+    .sort((a, b) => b.rank - a.rank || byName(a.hit, b.hit))
     .slice(0, limit)
     .map((x) => x.hit);
 }
