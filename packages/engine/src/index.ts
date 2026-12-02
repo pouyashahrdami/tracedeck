@@ -1,7 +1,8 @@
 export * from "./types.js";
 export * from "./complexity.js";
 export { indexFile } from "./indexFile.js";
-export { indexFiles, type IndexFilesInput, type UnitCache } from "./indexFiles.js";
+export { indexFiles, type IndexFilesInput, type IndexFilesOptions, type UnitCache } from "./indexFiles.js";
+export { createParsePool, PoolError, type ParsePool } from "./parsePool.js";
 export {
   buildGraph,
   buildSubgraph,

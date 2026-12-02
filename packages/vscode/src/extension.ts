@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { cpus } from "node:os";
 import path from "node:path";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { stat } from "node:fs/promises";
@@ -6,7 +7,7 @@ import {
   indexFiles, buildGraph, computeSignals, scoreCriticality, packContext, buildPrompt, buildFollowUpPrompt,
   ingestInbox, unitKey, createCardStore,
   createFolderStore, ingestFolderInbox, loadUnitCache, saveUnitCache,
-  EXT_LANG, IGNORED_DIRS, GENERATED, SECRET, MAX_FILE_BYTES, loadIgnore, IGNORE_FILE,
+  EXT_LANG, IGNORED_DIRS, GENERATED, SECRET, MAX_FILE_BYTES, loadIgnore, IGNORE_FILE, createParsePool,
   type Unit, type Lang, type Graph, type IndexFilesInput, type UnitCache, type Card, type CardStore, type FolderStore,
 } from "../../engine/src/index.ts";
 import { InspectorController, type InspectorCallbacks } from "./inspector.ts";
@@ -265,11 +266,23 @@ export function activate(ctx: vscode.ExtensionContext) {
       }));
     }
     inputs.sort((a, b) => (a.path < b.path ? -1 : 1)); // parallel stats finish out of order; keep unit order stable
-    const { units: all, failed: parseFailed } = await indexFiles(inputs, unitCache, (done, total) => {
-      progress = `${Math.round((done / total) * 100)}%`;
-      updateStatusBar();
-    });
-    progress = "";
+    // Many changed files (a first index, a big checkout): parse them on worker threads so it takes minutes less and the window stays responsive.
+    const workerFile = path.join(ctx.extensionPath, "dist", "parseWorker.js");
+    const pool = existsSync(workerFile) ? createParsePool(workerFile, Math.max(1, Math.min(4, cpus().length - 1))) : undefined;
+    let indexed;
+    try {
+      indexed = await indexFiles(inputs, unitCache, {
+        pool,
+        onProgress: (done, total) => {
+          progress = `${Math.round((done / total) * 100)}%`;
+          updateStatusBar();
+        },
+      });
+    } finally {
+      progress = "";
+      void pool?.close();
+    }
+    const { units: all, failed: parseFailed } = indexed;
     for (const f of parseFailed) log.appendLine(`index failed: ${f.path}: ${f.error}`);
     failed.push(...parseFailed.map((f) => f.path));
     if (gen !== reindexGen) return; // a newer run started; its result wins

@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync, statSync } from "node:fs";
+import { cpus } from "node:os";
 import path from "node:path";
 import {
   buildGraph, blastRadius, indexFile, computeSignals, type SensitiveTag, type Level, formatBlastMarkdown, buildReviewMarkdown, impactedTests, buildMapMarkdown, formatSearch, formatHubs, formatDead, formatCycles, formatPath, formatFlow, rankChangedUnits, parseDiffRanges, findUnits, indexFiles,
-  loadUnitCache, saveUnitCache, EXT_LANG, IGNORED_DIRS, GENERATED, SECRET, MAX_FILE_BYTES, loadIgnore, type IndexFilesInput, type Unit,
+  loadUnitCache, saveUnitCache, EXT_LANG, IGNORED_DIRS, GENERATED, SECRET, MAX_FILE_BYTES, loadIgnore, createParsePool, type IndexFilesInput, type Unit,
 } from "./index.js";
 
 const VERSION = process.env.TRACEDECK_VERSION ?? "dev"; // the bundle bakes in the extension version; see build.mjs
@@ -60,7 +61,16 @@ async function loadIndex(root: string, warn: (m: string) => void) {
       // deleted between ls-files and stat; the next run drops it
     }
   }
-  const { units, failed } = await indexFiles(inputs, cache);
+  // The bundled CLI points at its worker file; without it (tests, bun) parsing stays in-process.
+  const workerFile = process.env.TRACEDECK_PARSE_WORKER;
+  const pool = workerFile ? createParsePool(workerFile, Math.max(1, Math.min(4, cpus().length - 1))) : undefined;
+  let indexed;
+  try {
+    indexed = await indexFiles(inputs, cache, { pool });
+  } finally {
+    await pool?.close();
+  }
+  const { units, failed } = indexed;
   for (const f of failed) warn(`skipped ${f.path}: ${f.error}`);
   try {
     saveUnitCache(dir, cache, VERSION);

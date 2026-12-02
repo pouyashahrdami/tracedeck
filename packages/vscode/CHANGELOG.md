@@ -5,6 +5,7 @@
 Built for big repos. Stress-tested on `microsoft/vscode` (22k files, 134k functions).
 
 - **Index cache works at any size.** It was one JSON document, which fails past ~500 MB of text (`Invalid string length`), so a very large repo re-indexed from scratch on every start (39 s). It is now one line per file with each file's imports stored once: 853 MB became 280 MB and a warm start takes 2 s. Old caches rebuild once.
+- **Parallel first index.** Files are parsed on up to 4 worker threads when 150 or more changed (a first index, a big checkout). The 22k-file VS Code repo: 31 s to 10 s, in the editor and the CLI, with the same results. If a worker fails, parsing falls back to the main thread.
 - **Saving a file no longer rewrites the cache.** It is written 20 s after the last save and when the window closes.
 - **Progress.** The status bar shows indexing percent. `tracedeck.maxFiles` (default 10,000) replaces the hard cap.
 - **`.tracedeckignore`.** Gitignore-style list at the project root (`vendor/`, `src/gen/**`, `*.pb.go`) for code that should not be indexed. Applies in the editor and the CLI; editing the file re-indexes.

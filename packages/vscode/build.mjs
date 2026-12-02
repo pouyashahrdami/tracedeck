@@ -39,6 +39,16 @@ await build({
   format: "cjs",
   outfile: "dist/cli.js",
   define: { "process.env.TRACEDECK_VERSION": JSON.stringify(JSON.parse(readFileSync("package.json", "utf8")).version) },
-  banner: { js: "process.env.TRACEDECK_WASM_DIR ??= require('node:path').join(__dirname, 'wasm');" },
+  banner: { js: "process.env.TRACEDECK_WASM_DIR ??= require('node:path').join(__dirname, 'wasm'); process.env.TRACEDECK_PARSE_WORKER ??= require('node:path').join(__dirname, 'parseWorker.js');" },
+  logLevel: "info",
+});
+
+// Parse worker threads (one per core, see ParsePool): a separate file because worker_threads loads a path.
+await build({
+  entryPoints: ["../engine/src/parseWorker.ts"],
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  outfile: "dist/parseWorker.js",
   logLevel: "info",
 });

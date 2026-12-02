@@ -2,4 +2,4 @@
 # Same gate as CI: refuse to push a broken tree.
 set -e
 cd "$(git rev-parse --show-toplevel)"
-npm run typecheck && npm test && npm run build && node packages/vscode/dist/cli.js blast buildGraph >/dev/null
+npm run typecheck && npm test && npm run build && node packages/vscode/dist/cli.js blast buildGraph >/dev/null && rm -rf .tracedeck/units.json && TRACEDECK_POOL_MIN_FILES=1 node packages/vscode/dist/cli.js find graph | grep -q buildGraph

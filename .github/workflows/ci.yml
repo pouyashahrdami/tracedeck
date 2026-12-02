@@ -37,6 +37,9 @@ jobs:
       - name: Smoke-test the built CLI on this repo
         run: node packages/vscode/dist/cli.js blast buildGraph > /dev/null
 
+      - name: CLI smoke test (parse worker threads)
+        run: rm -rf .tracedeck && TRACEDECK_POOL_MIN_FILES=1 node packages/vscode/dist/cli.js find graph | grep -q buildGraph
+
       - name: Package VSIX
         run: npm run package
 
