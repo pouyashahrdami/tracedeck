@@ -60,6 +60,12 @@
           "default": true,
           "description": "Update the sidebar as the cursor moves between functions. Turn off if the live updates distract you."
         },
+        "tracedeck.maxFiles": {
+          "type": "number",
+          "default": 10000,
+          "minimum": 1000,
+          "description": "Most source files TraceDeck indexes in one workspace. Raise it for a very large monorepo; memory use grows with the number of functions."
+        },
         "tracedeck.aiTarget": {
           "type": "string",
           "default": "auto",

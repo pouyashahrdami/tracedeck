@@ -51,3 +51,17 @@ describe("indexFiles", () => {
     expect(second.units.map((u) => u.id)).toEqual(["x.ts#x"]);
   });
 });
+
+describe("indexFiles progress", () => {
+  it("reports done/total while parsing, never for cache hits", async () => {
+    const files = Array.from({ length: 40 }, (_, i) => ({ path: `f${i}.ts`, lang: "typescript" as const, stamp: "1", read: () => `function f${i}(){}` }));
+    const seen: [number, number][] = [];
+    await indexFiles(files, new Map(), (d, t) => seen.push([d, t]));
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every(([d, t]) => t === 40 && d <= 40)).toBe(true);
+    const warm = new Map<string, { stamp: string; units: never[] }>(files.map((f) => [f.path, { stamp: "1", units: [] }]));
+    const again: unknown[] = [];
+    await indexFiles(files, warm, () => again.push(1));
+    expect(again).toEqual([]);
+  });
+});

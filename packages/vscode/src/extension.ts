@@ -28,7 +28,8 @@ const LANG: Record<string, Lang> = {
 };
 const IGNORE = `**/{${IGNORED_DIRS.join(",")}}/**`;
 const CONSENT_KEY = "tracedeck.consent";
-const MAX_FILES = 10000;
+const DEFAULT_MAX_FILES = 10000;
+const CACHE_SAVE_DELAY_MS = 20_000; // a save of one file must not rewrite a big repo's whole cache
 const BATCH_MAX = 12; // functions per batch prompt
 const BATCH_CONTEXT_CHARS = 4000; // per-function context in a batch (single asks use 12000)
 
@@ -153,11 +154,12 @@ export function activate(ctx: vscode.ExtensionContext) {
   const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
   statusBar.command = "tracedeck.search";
   let indexState: "off" | "indexing" | "ready" | "failed" = "off";
+  let progress = "";
   const updateStatusBar = () => {
     const label = AI_TARGET_LABELS[getConfiguredAiTarget()];
     statusBar.text = {
       off: "$(sparkle) TraceDeck",
-      indexing: "$(sync~spin) TraceDeck: indexing",
+      indexing: `$(sync~spin) TraceDeck: indexing${progress ? ` ${progress}` : ""}`,
       ready: `$(sparkle) TraceDeck: ${units.length} functions`,
       failed: "$(warning) TraceDeck: index errors",
     }[indexState];
@@ -233,8 +235,9 @@ export function activate(ctx: vscode.ExtensionContext) {
     const gen = ++reindexGen;
     indexState = "indexing";
     updateStatusBar();
-    const found = await vscode.workspace.findFiles("**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,sql,go,rs,java}", IGNORE, MAX_FILES);
-    if (found.length >= MAX_FILES) warn(`indexed only the first ${MAX_FILES} files; the rest are not covered.`);
+    const maxFiles = Math.max(1000, vscode.workspace.getConfiguration("tracedeck").get<number>("maxFiles", DEFAULT_MAX_FILES));
+    const found = await vscode.workspace.findFiles("**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,sql,go,rs,java}", IGNORE, maxFiles);
+    if (found.length >= maxFiles) warn(`indexed only the first ${maxFiles} files; the rest are not covered. Raise "tracedeck.maxFiles" to cover more (uses more memory).`);
     const files = found.filter((u) => !SECRET.test(u.fsPath) && !GENERATED.test(u.fsPath));
     const inputs: IndexFilesInput[] = [];
     const failed: string[] = [];
@@ -260,7 +263,11 @@ export function activate(ctx: vscode.ExtensionContext) {
       }));
     }
     inputs.sort((a, b) => (a.path < b.path ? -1 : 1)); // parallel stats finish out of order; keep unit order stable
-    const { units: all, failed: parseFailed } = await indexFiles(inputs, unitCache);
+    const { units: all, failed: parseFailed } = await indexFiles(inputs, unitCache, (done, total) => {
+      progress = `${Math.round((done / total) * 100)}%`;
+      updateStatusBar();
+    });
+    progress = "";
     for (const f of parseFailed) log.appendLine(`index failed: ${f.path}: ${f.error}`);
     failed.push(...parseFailed.map((f) => f.path));
     if (gen !== reindexGen) return; // a newer run started; its result wins
@@ -280,6 +287,21 @@ export function activate(ctx: vscode.ExtensionContext) {
     if (tooBig.length) warn(`${tooBig.length} file(s) over ${MAX_FILE_BYTES / 1_000_000} MB were skipped (first: ${tooBig[0]}).`);
   }
   const ensureIndex = () => (indexing ??= reindex());
+
+  let cacheTimer: ReturnType<typeof setTimeout> | undefined;
+  const flushCache = () => {
+    if (cacheTimer) clearTimeout(cacheTimer);
+    cacheTimer = undefined;
+    try {
+      saveUnitCache(dir, unitCache, ctx.extension.packageJSON.version);
+    } catch (err) {
+      log.appendLine(`could not save index cache: ${err instanceof Error ? err.message : err}`);
+    }
+  };
+  const scheduleCacheSave = () => {
+    cacheTimer ??= setTimeout(flushCache, CACHE_SAVE_DELAY_MS);
+  };
+  ctx.subscriptions.push({ dispose: () => cacheTimer && flushCache() });
 
   async function reindexFile(fsPath: string) {
     if (!indexing) return reindex();
@@ -302,11 +324,7 @@ export function activate(ctx: vscode.ExtensionContext) {
       }
       units = [...units.filter((u) => u.path !== rel), ...fileUnits].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.startLine - b.startLine));
       graph = buildGraph(units);
-      try {
-        saveUnitCache(dir, unitCache, ctx.extension.packageJSON.version);
-      } catch (err) {
-        log.appendLine(`could not save index cache: ${err instanceof Error ? err.message : err}`);
-      }
+      scheduleCacheSave();
       notifyChange();
       updateStatusBar();
     } catch (err) {
