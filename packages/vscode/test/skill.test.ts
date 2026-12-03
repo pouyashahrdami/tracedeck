@@ -8,7 +8,15 @@ const v033 = () => readFileSync(path.join(__dirname, "fixtures", "skill-v0.3.3.m
 
 const v042 = () => readFileSync(path.join(__dirname, "fixtures", "skill-v0.4.2.md"), "utf8");
 
+const v050 = () => readFileSync(path.join(__dirname, "fixtures", "skill-v0.5.0.md"), "utf8");
+
 describe("upgradeSkill", () => {
+  it("refreshes the 0.5.0 skill and teaches the AI verdict", () => {
+    expect(upgradeSkill(v050())).toBe(SKILL_MD);
+    expect(SKILL_MD).toContain(".tracedeck/verdict.json");
+    expect(SKILL_MD).toContain("--require-verdict");
+  });
+
   it("refreshes the 0.4.x skill and documents the exploration commands", () => {
     expect(upgradeSkill(v042())).toBe(SKILL_MD);
     expect(SKILL_MD).toContain(".tracedeck/bin/tracedeck map");

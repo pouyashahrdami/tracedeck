@@ -2,7 +2,7 @@
 const vscode = require("vscode");
 const fs = require("fs");
 
-const EXPECTED = ["tracedeck.enable", "tracedeck.search", "tracedeck.blastRadius", "tracedeck.reviewChanges", "tracedeck.tour", "tracedeck.insights"];
+const EXPECTED = ["tracedeck.enable", "tracedeck.search", "tracedeck.blastRadius", "tracedeck.reviewChanges", "tracedeck.reviewWithAi", "tracedeck.showAiReview", "tracedeck.installReviewHook", "tracedeck.tour", "tracedeck.insights"];
 
 exports.run = async function () {
   const ext = vscode.extensions.all.find((e) => e.id.toLowerCase() === "pouyashahrdami.tracedeck-vscode");

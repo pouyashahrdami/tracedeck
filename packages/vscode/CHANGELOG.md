@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
+
+**AI decides what is critical.**
+- `TraceDeck: Review with AI` and a skill section that has the agent judge each changed function and write `.tracedeck/verdict.json` (level, why, check). The review queue orders by the AI's level, labels raised and downgraded items, and marks anything not assessed or stale.
+- CLI: `review --json` (ids, level, reasons, effects, reach, tests) and `review --check --require-verdict`, usable as a Stop hook.
+- `TraceDeck: Install review hook` writes that Stop hook into `.claude/settings.json` (merges, idempotent, never overwrites a file it cannot parse).
+
+## 0.5.0
 
 Built for big repos. Stress-tested on `microsoft/vscode` (22k files, 134k functions).
 

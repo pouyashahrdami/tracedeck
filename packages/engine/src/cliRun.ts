@@ -3,7 +3,7 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { cpus } from "node:os";
 import path from "node:path";
 import {
-  buildGraph, blastRadius, indexFile, computeSignals, type SensitiveTag, type Level, formatBlastMarkdown, buildReviewMarkdown, impactedTests, buildMapMarkdown, formatSearch, formatHubs, formatDead, formatCycles, formatPath, formatFlow, rankChangedUnits, parseDiffRanges, findUnits, indexFiles,
+  buildGraph, blastRadius, indexFile, computeSignals, type SensitiveTag, type Level, formatBlastMarkdown, buildReviewMarkdown, impactedTests, buildMapMarkdown, formatSearch, formatHubs, formatDead, formatCycles, formatPath, formatFlow, rankChangedUnits, triage, loadVerdict, parseDiffRanges, findUnits, indexFiles,
   loadUnitCache, saveUnitCache, EXT_LANG, IGNORED_DIRS, GENERATED, SECRET, MAX_FILE_BYTES, loadIgnore, createParsePool, type IndexFilesInput, type Unit,
 } from "./index.js";
 
@@ -24,13 +24,14 @@ options:
   --focus <path|fn>  map: rank what matters around this file, folder or function
   --limit <n>        cap the list (find, hubs, dead, cycles, map)
   --base <ref>       review/tests: compare with where this branch left <ref> (e.g. main) instead of HEAD, so committed work on the branch is included
-  --json             structured output (blast)
+  --json             structured output (blast, review)
   --up               flow: show callers instead of callees
   --scope <dir>      the folder this task is meant to touch (review): changes elsewhere are flagged
   --forbid <tags>    new effects not allowed (review): any, or a list of database,network,filesystem,payment,auth,exec.
                      A changed function that gains one of them versus HEAD (or a new function that has one) is a violation
   --max-risk <level> highest risk level allowed on a changed function: low, medium or high
-  --check            exit 3 when any rule (--scope, --forbid, --max-risk) is violated; needs at least one rule
+  --require-verdict  review rule: every MEDIUM or HIGH changed function must be assessed in .tracedeck/verdict.json (the AI's judgment; see the skill)
+  --check            exit 3 when any rule (--scope, --forbid, --max-risk, --require-verdict) is violated; needs at least one rule
   --root <dir>       project folder to index (default: the git repository around the current directory)
 exit codes: 0 ok, 1 error, 2 bad usage or ambiguous name, 3 a --check rule was violated`;
 
@@ -132,12 +133,13 @@ export async function run(argv: string[], cwd: string, env: Record<string, strin
     return result(2);
   };
 
-  const flags = { limit: undefined as string | undefined, json: false, up: false, base: undefined as string | undefined, focus: undefined as string | undefined, check: false, root: undefined as string | undefined, scope: undefined as string | undefined, forbid: undefined as string | undefined, maxRisk: undefined as string | undefined };
+  const flags = { limit: undefined as string | undefined, json: false, up: false, base: undefined as string | undefined, focus: undefined as string | undefined, check: false, requireVerdict: false, root: undefined as string | undefined, scope: undefined as string | undefined, forbid: undefined as string | undefined, maxRisk: undefined as string | undefined };
   const pos: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--json") flags.json = true;
     else if (a === "--check") flags.check = true;
+    else if (a === "--require-verdict") flags.requireVerdict = true;
     else if (a === "--up") flags.up = true;
     else if (a === "--limit" || a === "--focus" || a === "--base" || a === "--root" || a === "--scope" || a === "--forbid" || a === "--max-risk") {
       const v = argv[++i];
@@ -152,8 +154,8 @@ export async function run(argv: string[], cwd: string, env: Record<string, strin
   if (
     !["blast", "review", "tests", "map", "find", "hubs", "dead", "cycles", "flow", "path"].includes(cmd) || ((cmd === "blast" || cmd === "find" || cmd === "flow" || cmd === "path") && !query) || (cmd === "path" && !query2) ||
     (flags.limit !== undefined && !(Number(flags.limit) >= 1)) ||
-    (flags.check && !flags.scope && !flags.forbid && !maxRisk) ||
-    ((flags.forbid || maxRisk) && !flags.check) || // a rule that only prints would look like a passing gate
+    (flags.check && !flags.scope && !flags.forbid && !maxRisk && !flags.requireVerdict) ||
+    ((flags.forbid || maxRisk || flags.requireVerdict) && !flags.check) || // a rule that only prints would look like a passing gate
     forbid.some((t) => !TAGS.includes(t as SensitiveTag)) ||
     (maxRisk !== undefined && !(maxRisk in LEVEL_RANK))
   ) return usage();
@@ -203,10 +205,33 @@ export async function run(argv: string[], cwd: string, env: Record<string, strin
       log(t.testFiles.length ? t.testFiles.join("\n") : "no test reaches the changed functions");
       return result(0);
     }
-    log(buildReviewMarkdown(units, graph, changes, { scope: flags.scope }));
+    const loaded = loadVerdict(path.join(root, ".tracedeck"), root, units);
+    if (loaded.problem) warn(`ignoring ${loaded.problem}`);
+    if (loaded.verdict?.unknown.length) warn(`verdict names units not in the index (typo or renamed?): ${loaded.verdict.unknown.join(", ")}`);
+    const verdict = loaded.verdict;
+    const ranked = rankChangedUnits(units, graph, changes);
+    if (flags.json) {
+      const tests = impactedTests(units, graph, changes).byUnit;
+      log(JSON.stringify(triage(ranked, verdict).map((r) => {
+        const blast = blastRadius(r.u.id, graph);
+        return {
+          id: r.u.id, path: r.u.path, line: r.u.startLine + 1, level: r.level, staticLevel: r.c.level, score: r.c.score, reasons: r.c.reasons, effects: r.sens,
+          reaches: blast?.affected.length ?? 0, entryPoints: blast?.entryPoints.length ?? 0, tests: tests.get(r.u.id) ?? [],
+          ai: r.ai ?? null, notes: r.notes,
+        };
+      }), null, 2));
+    } else {
+      log(buildReviewMarkdown(units, graph, changes, { scope: flags.scope, verdict }));
+    }
     if (flags.check) {
-      const ranked = rankChangedUnits(units, graph, changes);
       const violations: string[] = [];
+      if (flags.requireVerdict) {
+        // Self-contained on purpose: this text is all an agent sees when a Stop hook blocks it, and the skill may not be installed.
+        if (!verdict) {
+          if (ranked.length) violations.push(`no usable ${path.join(".tracedeck", "verdict.json")}. Read the diff of each changed function, then write it as {"base":"HEAD","items":[{"unit":"<id>","level":"LOW|MEDIUM|HIGH","why":"<one line: what breaks or who is hurt if this change is wrong>","check":"<what a human should verify, or empty>"}]} with one item per changed function. Ids: ${ranked.slice(0, 30).map((r) => r.u.id).join(", ")}`);
+        }
+        else for (const r of triage(ranked, verdict)) if (!r.ai && r.c.level !== "LOW") violations.push(`${r.c.level} function not assessed by AI: ${r.u.qualifiedName} (${r.u.path})`);
+      }
       if (flags.scope) {
         const scope = flags.scope.replace(/^\.?\/+|\/+$/g, "");
         for (const r of ranked) if (r.u.path !== scope && !r.u.path.startsWith(scope + "/")) violations.push(`outside ${scope}/: ${r.u.qualifiedName} (${r.u.path})`);

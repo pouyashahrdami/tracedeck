@@ -2,13 +2,14 @@ import * as vscode from "vscode";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import {
   rankHubs, parseCard, blastRadius, buildTourMarkdown, buildMapMarkdown, formatHubs, formatDead, formatCycles,
-  parseDiffRanges, buildReviewMarkdown, rankChangedUnits, createReviewStore, parseFileHistory, buildFolderPrompt, buildTreePrompt, foldersBottomUp,
+  parseDiffRanges, buildReviewMarkdown, rankChangedUnits, loadVerdict, createReviewStore, parseFileHistory, buildFolderPrompt, buildTreePrompt, foldersBottomUp,
   type Unit, type Graph, type CardStore, type FolderStore, type FileHistory,
 } from "../../engine/src/index.ts";
-import { SKILL_MD, SKILL_DIRS, SETUP_PROMPT, AGENT_POINTER_MARKER, AGENT_POINTER_SNIPPET } from "./skill.ts";
+import { SKILL_MD, VERDICT_GUIDE, SKILL_DIRS, SETUP_PROMPT, AGENT_POINTER_MARKER, AGENT_POINTER_SNIPPET } from "./skill.ts";
+import { addReviewHook } from "./reviewHook.ts";
 import { dispatchPromptToAi, pickAiTarget } from "./aiRouter.ts";
 import type { InspectorController } from "./inspector.ts";
 import type { DockProvider } from "./dock.ts";
@@ -53,19 +54,20 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
   const HISTORY_DAYS = 90;
   const WHY_TOP = 8;
 
-  /** Uncommitted changes against HEAD, ranked; undefined (after telling the user) when there is nothing to review. */
-  async function changedUnits() {
+  /** Changes against HEAD, or against where this branch left `base`; ranked. Undefined (after telling the user) when there is nothing to review. */
+  async function changedUnits(base?: string) {
     if (!(await enable())) return undefined;
     await ensureIndex();
     let diff: string;
     try {
-      diff = (await git("git", ["diff", "-U0", "--relative", "--no-color", "--no-ext-diff", "HEAD"], { cwd: root.fsPath, maxBuffer: 32 * 1024 * 1024 })).stdout;
+      const from = base ? (await git("git", ["merge-base", base, "HEAD"], { cwd: root.fsPath })).stdout.trim() : "HEAD";
+      diff = (await git("git", ["diff", "-U0", "--relative", "--no-color", "--no-ext-diff", from], { cwd: root.fsPath, maxBuffer: 32 * 1024 * 1024 })).stdout;
     } catch (err) {
       void vscode.window.showErrorMessage(`TraceDeck: git diff failed (${err instanceof Error ? err.message : err}).`);
       return undefined;
     }
     if (!diff.trim()) {
-      void vscode.window.showInformationMessage("TraceDeck: no uncommitted changes against HEAD.");
+      void vscode.window.showInformationMessage(`TraceDeck: no changes against ${base ?? "HEAD"}.`);
       return undefined;
     }
     const changes = parseDiffRanges(diff);
@@ -92,15 +94,28 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
     }
   }
 
-  async function reviewChanges(scope?: string) {
-    const changed = await changedUnits();
+  async function reviewChanges(scope?: string, base?: string) {
+    const changed = await changedUnits(base);
     if (!changed) return;
     const top = changed.ranked.slice(0, WHY_TOP).map((r) => r.u);
     const [history, whys] = await Promise.all([recentHistory(), Promise.all(top.map(whyOf))]);
     const why = new Map(top.map((u, i) => [u.id, whys[i]!] as const));
     await openMarkdown(buildReviewMarkdown(d.units(), d.graph(), changed.changes, {
-      isReviewed: (u) => reviewStore.isReviewed(u), scope, history, historyDays: HISTORY_DAYS, why,
+      isReviewed: (u) => reviewStore.isReviewed(u), scope, history, historyDays: HISTORY_DAYS, why, verdict: loadVerdict(dir, root.fsPath, d.units()).verdict,
     }));
+  }
+
+  /** main or master, whichever exists: what "this branch" is compared with. */
+  async function defaultBranch(): Promise<string | undefined> {
+    for (const b of ["main", "master"]) {
+      try {
+        await git("git", ["rev-parse", "--verify", "--quiet", b], { cwd: root.fsPath });
+        return b;
+      } catch {
+        // try the next name
+      }
+    }
+    return undefined;
   }
 
   return [
@@ -297,6 +312,43 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
     }),
 
     vscode.commands.registerCommand("tracedeck.reviewChanges", () => reviewChanges()),
+
+    vscode.commands.registerCommand("tracedeck.reviewWithAi", async () => {
+      if (!(await enable())) return;
+      await ensureIndex();
+      const main = await defaultBranch();
+      const pick = await vscode.window.showQuickPick(
+        [
+          { label: "Uncommitted changes", description: "vs HEAD", base: undefined as string | undefined },
+          ...(main ? [{ label: `This branch`, description: `everything since it left ${main}, committed work included`, base: main as string | undefined }] : []),
+        ],
+        { placeHolder: "What should the AI review?" },
+      );
+      if (!pick) return;
+      const prompt = [
+        `Review ${pick.base ? `this branch against ${pick.base}` : "my uncommitted changes"} with TraceDeck and decide which functions need a human to look at them. Do not edit source files.`,
+        (pick.base ? `Add \`--base ${pick.base}\` to every tracedeck review command` : "Run tracedeck review without --base (uncommitted changes)") + `, and put "base": ${JSON.stringify(pick.base ?? "HEAD")} in the verdict.`,
+        "",
+        VERDICT_GUIDE,
+      ].join("\n");
+      d.setLastPrompt(prompt);
+      await dispatchPromptToAi(prompt);
+    }),
+
+    vscode.commands.registerCommand("tracedeck.installReviewHook", async () => {
+      const file = path.join(root.fsPath, ".claude", "settings.json");
+      const r = addReviewHook(existsSync(file) ? readFileSync(file, "utf8") : undefined, await defaultBranch());
+      if (!r.ok) return void vscode.window.showErrorMessage(`TraceDeck: ${r.error}`);
+      if (!r.changed) return void vscode.window.showInformationMessage("TraceDeck: the review hook is already installed in .claude/settings.json.");
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, r.text);
+      void vscode.window.showInformationMessage("TraceDeck: Claude Code will now keep working until it has written its review verdict (.claude/settings.json, Stop hook).");
+    }),
+
+    vscode.commands.registerCommand("tracedeck.showAiReview", () => {
+      const base = loadVerdict(dir, root.fsPath, d.units()).verdict?.base;
+      return reviewChanges(undefined, base && base !== "HEAD" ? base : undefined);
+    }),
 
     vscode.commands.registerCommand("tracedeck.reviewScope", async () => {
       // Only a real file inside the workspace gives a folder guess; the review document or a scratch buffer must not.

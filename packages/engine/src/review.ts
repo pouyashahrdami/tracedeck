@@ -1,7 +1,8 @@
 import { blastRadius } from "./blast.js";
-import { scoreCriticality } from "./criticality.js";
+import { scoreCriticality, type Criticality, type Level } from "./criticality.js";
+import type { LoadedVerdict, VerdictItem } from "./verdict.js";
 import type { Graph } from "./graph.js";
-import { computeSignals } from "./signals.js";
+import { computeSignals, type SensitiveTag } from "./signals.js";
 import type { FileHistory } from "./fileHistory.js";
 import { TEST_PATH } from "./sourceFiles.js";
 import type { Unit } from "./types.js";
@@ -59,6 +60,36 @@ export function rankChangedUnits(units: Unit[], graph: Graph, changes: LineRange
     .sort((a, b) => b.c.score - a.c.score || a.u.path.localeCompare(b.u.path));
 }
 
+const LEVEL_RANK: Record<Level, number> = { LOW: 0, MEDIUM: 1, HIGH: 2 };
+
+export interface Triaged {
+  u: Unit;
+  c: Criticality;
+  sens: SensitiveTag[];
+  /** The AI's judgment, when it assessed this function and the file has not changed since. */
+  ai?: VerdictItem;
+  /** The level to review by: the AI's when it has one, else the static score's. */
+  level: Level;
+  notes: string[];
+}
+
+/** Layers the AI verdict over the static ranking. The AI may move a level either way, but a downgrade is always labelled. */
+export function triage(ranked: ReturnType<typeof rankChangedUnits>, verdict?: LoadedVerdict): Triaged[] {
+  return ranked
+    .map((r): Triaged => {
+      const item = verdict?.byUnit.get(r.u.id);
+      const stale = !!item && verdict!.stale.has(r.u.id);
+      const ai = stale ? undefined : item;
+      const notes: string[] = [];
+      if (verdict && !item) notes.push("not assessed by AI");
+      if (stale) notes.push("AI verdict stale");
+      if (ai && LEVEL_RANK[ai.level] < LEVEL_RANK[r.c.level]) notes.push(`AI downgraded from ${r.c.level}`);
+      if (ai && LEVEL_RANK[ai.level] > LEVEL_RANK[r.c.level]) notes.push(`AI raised from ${r.c.level}`);
+      return { ...r, ai, level: ai?.level ?? r.c.level, notes };
+    })
+    .sort((a, b) => LEVEL_RANK[b.level] - LEVEL_RANK[a.level] || b.c.score - a.c.score || a.u.path.localeCompare(b.u.path));
+}
+
 export interface TestImpact {
   /** Sorted test file paths that reach at least one changed function (or were changed directly). */
   testFiles: string[];
@@ -104,11 +135,13 @@ export interface ReviewExtras {
   historyDays?: number;
   /** Recent commit subjects that touched each function (unit id), newest first. */
   why?: Map<string, string[]>;
+  /** The AI's verdict (see verdict.ts); changed functions are then ordered by its levels. */
+  verdict?: LoadedVerdict;
 }
 
 /** "Review this first": changed functions ranked by criticality, with how far each change reaches. */
 export function buildReviewMarkdown(units: Unit[], graph: Graph, changes: LineRanges, extras: ReviewExtras = {}): string {
-  const ranked = rankChangedUnits(units, graph, changes);
+  const ranked = triage(rankChangedUnits(units, graph, changes), extras.verdict);
   const indexedPaths = new Set(units.map((u) => u.path));
   const unindexed = [...changes.keys()].filter((p) => !indexedPaths.has(p));
 
@@ -116,6 +149,7 @@ export function buildReviewMarkdown(units: Unit[], graph: Graph, changes: LineRa
   const scope = extras.scope?.replace(/^\.?\/+|\/+$/g, "");
   const outside = (u: Unit) => !!scope && u.path !== scope && !u.path.startsWith(scope + "/");
   const out = ["# Review these first", ""];
+  const v = extras.verdict;
   if (ranked.length === 0) {
     out.push("No changed code maps to an indexed function.");
   } else {
@@ -126,6 +160,11 @@ export function buildReviewMarkdown(units: Unit[], graph: Graph, changes: LineRa
         (scope ? ` ${ranked.filter((r) => outside(r.u)).length} of ${ranked.length} changed functions are outside \`${scope}/\`.` : ""),
       "",
     );
+    if (v) {
+      const n = (l: Level) => ranked.filter((r) => r.ai?.level === l).length;
+      const unassessed = ranked.filter((r) => !r.ai).length;
+      out.push(`AI verdict: ${n("HIGH")} HIGH, ${n("MEDIUM")} MEDIUM, ${n("LOW")} LOW, ${unassessed} not assessed. Ordered by the AI's level; its reasons are under each function.`, "");
+    }
     ranked.forEach((r, i) => {
       const blast = i < MAX_BLAST ? blastRadius(r.u.id, graph) : undefined;
       const reach = blast
@@ -136,10 +175,12 @@ export function buildReviewMarkdown(units: Unit[], graph: Graph, changes: LineRa
       const reviewed = extras.isReviewed?.(r.u) ? " · ✓ reviewed" : "";
       const h = extras.history?.get(r.u.path);
       const hist = h ? ` · ${h.commits} ${h.commits === 1 ? "commit" : "commits"} in ${extras.historyDays ?? "?"}d by ${h.authors} ${h.authors === 1 ? "author" : "authors"}` : "";
-      const tags = hist + (r.sens.length ? ` · ${r.sens.join(", ")}` : "") + untested + reviewed + (outside(r.u) ? " · outside scope" : "");
-      out.push(`${i + 1}. \`${r.u.qualifiedName}\` (${r.u.path}:${r.u.startLine + 1}): ${r.c.level} ${r.c.score}${reach}${tags}`);
+      const tags = hist + (r.sens.length ? ` · ${r.sens.join(", ")}` : "") + untested + reviewed + (outside(r.u) ? " · outside scope" : "") + r.notes.map((n) => ` · ${n}`).join("");
+      const rating = r.ai ? `${r.level} (AI) · static ${r.c.level} ${r.c.score}` : `${r.c.level} ${r.c.score}`;
+      out.push(`${i + 1}. \`${r.u.qualifiedName}\` (${r.u.path}:${r.u.startLine + 1}): ${rating}${reach}${tags}`);
+      if (r.ai) out.push(`   AI: ${r.ai.why}`, ...(r.ai.check ? [`   check: ${r.ai.check}`] : []));
       const why = extras.why?.get(r.u.id);
-      if (why?.length) out.push(`   why: ${why.join("; ")}`);
+      if (why?.length) out.push(`   history: ${why.join("; ")}`);
     });
   }
   const testImpact = impactedTests(units, graph, changes);

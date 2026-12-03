@@ -70,8 +70,8 @@ describe("buildReviewMarkdown", () => {
     const units = await indexFile({ path: "a.ts", lang: "typescript", source: `function a() {\n  fetch("/a");\n}\nfunction b() {\n  fetch("/b");\n}\n` });
     const why = new Map([[units[0]!.id, ["fix: retry on 502", "feat: add a()"]]]);
     const md = buildReviewMarkdown(units, buildGraph(units), new Map([["a.ts", [[0, 5]]]]), { why });
-    expect(md).toContain("   why: fix: retry on 502; feat: add a()");
-    expect(md.match(/why:/g)).toHaveLength(1);
+    expect(md).toContain("   history: fix: retry on 502; feat: add a()");
+    expect(md.match(/history:/g)).toHaveLength(1);
   });
   it("says what sits upstream of a change and how many callers are certain", async () => {
     const a = await indexFile({ path: "a.ts", lang: "typescript", source: `export function route() {\n  charge();\n}\nfunction charge() {\n  stripe.charge();\n}\nfunction util() {\n  return 1;\n}\n` });

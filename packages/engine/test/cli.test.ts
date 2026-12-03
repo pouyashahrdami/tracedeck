@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { run } from "../src/cliRun.js";
@@ -227,5 +227,80 @@ describe("--base", () => {
     put(repo, "billing/pay.ts", 'export function pay() { fetch("/charge"); execSync("rm"); }\n');
     sh(repo, "commit", "-qam", "exec");
     expect((await cli(["review", "--base", "base", "--check", "--forbid", "exec"])).code).toBe(3);
+  });
+});
+
+describe("AI verdict", () => {
+  const verdict = (items: object[]) => put(repo, ".tracedeck/verdict.json", JSON.stringify({ items }));
+  const edit = () => {
+    put(repo, "billing/pay.ts", 'export function pay() { fetch("/other"); stripe.charge(1); db.query("x"); }\n');
+    put(repo, "app/other.ts", "export function save() { return 1; }\n");
+  };
+
+  it("orders by the AI's level, labels downgrades and shows its reasons", async () => {
+    edit();
+    verdict([
+      { unit: "billing/pay.ts#pay", level: "LOW", why: "only the URL changed", check: "" },
+      { unit: "app/other.ts#save", level: "HIGH", why: "callers rely on the old return", check: "grep callers" },
+    ]);
+    const r = await cli(["review"]);
+    expect(r.out.indexOf("`save`")).toBeLessThan(r.out.indexOf("`pay`"));
+    expect(r.out).toContain("AI: callers rely on the old return");
+    expect(r.out).toContain("check: grep callers");
+    expect(r.out).toMatch(/AI downgraded from (MEDIUM|HIGH)/);
+    expect(r.out).toContain("AI raised from LOW");
+    expect(r.out).toContain("AI verdict: 1 HIGH, 0 MEDIUM, 1 LOW, 0 not assessed");
+  });
+
+  it("review --json carries the ids an agent needs and the merged assessment", async () => {
+    edit();
+    verdict([{ unit: "app/other.ts#save", level: "MEDIUM", why: "w", check: "c" }]);
+    const rows = JSON.parse((await cli(["review", "--json"])).out) as { id: string; level: string; ai: { why: string } | null; notes: string[] }[];
+    const save = rows.find((x) => x.id === "app/other.ts#save")!;
+    expect(save).toMatchObject({ level: "MEDIUM", ai: { why: "w" } });
+    expect(rows.find((x) => x.id === "billing/pay.ts#pay")!.notes).toContain("not assessed by AI");
+  });
+
+  it("--require-verdict fails without a verdict, on unassessed risky code, and passes once covered", async () => {
+    edit();
+    const none = await cli(["review", "--require-verdict", "--check"]);
+    expect(none.code).toBe(3);
+    expect(none.err).toContain("verdict.json");
+    expect(none.err).toContain("billing/pay.ts#pay"); // the ids to write, so a hook-blocked agent needs no skill
+    expect(none.err).toContain('"level":"LOW|MEDIUM|HIGH"');
+    verdict([{ unit: "app/other.ts#save", level: "LOW", why: "trivial", check: "" }]);
+    const partial = await cli(["review", "--require-verdict", "--check"]);
+    expect(partial.code).toBe(3);
+    expect(partial.err).toContain("not assessed by AI: pay");
+    verdict([
+      { unit: "app/other.ts#save", level: "LOW", why: "trivial", check: "" },
+      { unit: "billing/pay.ts#pay", level: "HIGH", why: "charges cards", check: "idempotency" },
+    ]);
+    expect((await cli(["review", "--require-verdict", "--check"])).code).toBe(0);
+    expect((await cli(["review", "--require-verdict"])).code).toBe(2); // a rule without --check would look like a passing gate
+  });
+
+  it("--require-verdict has nothing to demand when nothing changed", async () => {
+    expect((await cli(["review", "--require-verdict", "--check"])).code).toBe(0);
+  });
+
+  it("a verdict written before the code changed again is stale, not trusted", async () => {
+    edit();
+    verdict([{ unit: "billing/pay.ts#pay", level: "LOW", why: "ok", check: "" }]);
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(path.join(repo, "billing/pay.ts"), later, later);
+    const r = await cli(["review"]);
+    expect(r.out).toContain("AI verdict stale");
+    expect(r.out).not.toContain("AI: ok");
+  });
+
+  it("warns about unknown ids and ignores a broken file instead of crashing", async () => {
+    edit();
+    verdict([{ unit: "nope.ts#x", level: "HIGH", why: "w", check: "" }]);
+    expect((await cli(["review"])).err).toContain("nope.ts#x");
+    put(repo, ".tracedeck/verdict.json", "{broken");
+    const r = await cli(["review"]);
+    expect(r.code).toBe(0);
+    expect(r.err).toContain("ignoring verdict.json");
   });
 });

@@ -25,7 +25,7 @@ export { packContext, type ContextPack, type PackOptions } from "./packContext.j
 export type { Card, CardInput, CardOutput, Relation, LLMProvider, LLMRequest } from "./card.js";
 export { synthesizeCard, parseCard, buildPrompt, buildFollowUpPrompt, type SynthesizeInput, type Parsed } from "./synthesize.js";
 export { ingestInbox, unitKey, type IngestInput, type IngestResult } from "./ingest.js";
-export { parseDiffRanges, buildReviewMarkdown, rankChangedUnits, impactedTests, type LineRanges, type ReviewExtras, type TestImpact } from "./review.js";
+export { parseDiffRanges, buildReviewMarkdown, rankChangedUnits, triage, type Triaged, impactedTests, type LineRanges, type ReviewExtras, type TestImpact } from "./review.js";
 export {
   findDeadCode,
   findCycles,
@@ -73,3 +73,4 @@ export { EXT_LANG, IGNORED_DIRS, GENERATED, SECRET, MAX_FILE_BYTES } from "./sou
 export { buildMapMarkdown, searchUnits, formatSearch, formatHubs, formatDead, formatCycles, shortestCallPath, formatPath, formatFlow } from "./explore.js";
 export { parseIgnore, loadIgnore, IGNORE_FILE, type IgnoreRules } from "./ignore.js";
 export { rankImportance, type Ranked } from "./importance.js";
+export { parseVerdict, loadVerdict, VERDICT_FILE, type Verdict, type VerdictItem, type LoadedVerdict } from "./verdict.js";

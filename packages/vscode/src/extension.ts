@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync
 import { stat } from "node:fs/promises";
 import {
   indexFiles, buildGraph, computeSignals, scoreCriticality, packContext, buildPrompt, buildFollowUpPrompt,
-  ingestInbox, unitKey, createCardStore,
+  ingestInbox, unitKey, createCardStore, loadVerdict,
   createFolderStore, ingestFolderInbox, loadUnitCache, saveUnitCache,
   EXT_LANG, IGNORED_DIRS, GENERATED, SECRET, MAX_FILE_BYTES, loadIgnore, parseIgnore, IGNORE_FILE, createParsePool,
   type Unit, type Lang, type Graph, type IndexFilesInput, type UnitCache, type Card, type CardStore, type FolderStore,
@@ -433,8 +433,12 @@ export function activate(ctx: vscode.ExtensionContext) {
         }
         await ensureIndex();
         const rel = toRel(doc.uri.fsPath);
+        const verdict = loadVerdict(dir, root.fsPath, units).verdict;
         return units.filter((u) => u.id.startsWith(rel + "#") && u.kind !== "class").flatMap((u) => {
           const range = new vscode.Range(u.startLine, 0, u.startLine, 0);
+          const ai = verdict && !verdict.stale.has(u.id) ? verdict.byUnit.get(u.id) : undefined;
+          // The AI's judgment goes first: it overrides the static dot, which can rate a money change LOW.
+          const aiLens = ai ? [new vscode.CodeLens(range, { title: `${ai.level === "HIGH" ? "🔴" : ai.level === "MEDIUM" ? "🟡" : "🟢"} AI: ${ai.level} · ${truncate(ai.why, 70)}`, command: "tracedeck.showAiReview" })] : [];
           const hit = store.get(u);
           const crit = scoreCriticality(computeSignals(u, graph));
           const dot = crit.level === "HIGH" ? "🔴" : crit.level === "MEDIUM" ? "🟡" : "🟢";
@@ -442,6 +446,7 @@ export function activate(ctx: vscode.ExtensionContext) {
           if (hit) {
             const short = truncate(hit.card.summary, 52);
             return [
+              ...aiLens,
               new vscode.CodeLens(range, {
                 title: `${dot} ${crit.level} · ${short} · ${callers} callers${hit.status === "stale" ? " · ⚠ stale" : ""}`,
                 command: "tracedeck.inspect",
@@ -450,6 +455,7 @@ export function activate(ctx: vscode.ExtensionContext) {
             ];
           }
           return [
+            ...aiLens,
             new vscode.CodeLens(range, { title: `✨ Ask my AI · ${dot} ${crit.level} · ${callers} callers`, command: "tracedeck.ask", arguments: [u.id] }),
             new vscode.CodeLens(range, { title: `🔍 Graph`, command: "tracedeck.inspect", arguments: [u.id] }),
           ];
@@ -481,6 +487,22 @@ export function activate(ctx: vscode.ExtensionContext) {
   };
   watcher.onDidCreate(ingest); watcher.onDidChange(ingest);
   ctx.subscriptions.push(watcher);
+
+  // The agent's judgment of a change (see the skill) lands in .tracedeck/verdict.json
+  const verdictWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(root, ".tracedeck/verdict.json"));
+  const onVerdict = async () => {
+    if (!consented()) return;
+    await ensureIndex();
+    const { verdict, problem } = loadVerdict(dir, root.fsPath, units);
+    if (problem) return void vscode.window.showWarningMessage(`TraceDeck: ${problem}`);
+    if (!verdict) return;
+    changed.fire(); // CodeLenses show the AI level
+    const n = (l: string) => [...verdict.byUnit.values()].filter((i) => i.level === l).length;
+    const open = await vscode.window.showInformationMessage(`TraceDeck: AI review ready. ${n("HIGH")} HIGH, ${n("MEDIUM")} MEDIUM, ${n("LOW")} LOW.`, "Open review");
+    if (open) void vscode.commands.executeCommand("tracedeck.showAiReview");
+  };
+  verdictWatcher.onDidCreate(onVerdict); verdictWatcher.onDidChange(onVerdict);
+  ctx.subscriptions.push(verdictWatcher);
 
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   ctx.subscriptions.push(

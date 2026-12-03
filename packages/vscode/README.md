@@ -31,6 +31,21 @@ All explanations are stored as structured JSON cards inside `.tracedeck/` in you
 
 `Review uncommitted changes within a folder` flags every changed function outside the folder the work was meant to touch.
 
+### Let the AI decide what is critical
+
+A static score cannot see that a one-line rounding change touches money. So the AI judges, and TraceDeck supplies the evidence and the queue.
+
+1. **`TraceDeck: Review with AI`** (uncommitted changes, or this branch since `main`) sends your agent the review instructions. With the skill installed, any agent can also do it on its own after a task.
+2. The agent reads the diff plus TraceDeck's facts (`review --json`: risk, effects, reach, tests) and writes `.tracedeck/verdict.json`: per function a level, a one-line **why**, and what a human should **check**.
+3. A notification opens **the review queue**: ordered by the AI's level, with its reasons under each function. Every disagreement is labelled (`AI raised from LOW`, `AI downgraded from HIGH`), anything the AI skipped says `not assessed by AI`, and a verdict goes `stale` once the file changes again. A `why` is required on every item, so the AI cannot quietly wave something through.
+
+Make it a gate with `review --check --require-verdict [--base main]`: exit 3 while a MEDIUM or HIGH changed function is unassessed. **`TraceDeck: Install review hook`** writes this for you (merging into any existing `.claude/settings.json`, never overwriting a file it cannot parse). As a Claude Code Stop hook it keeps the agent working until the judgment is written; the `jq` part lets it stop on the second attempt so it can never loop:
+
+```json
+{ "hooks": { "Stop": [{ "hooks": [{ "type": "command",
+  "command": "jq -e '.stop_hook_active' >/dev/null && exit 0; [ -x .tracedeck/bin/tracedeck ] || exit 0; .tracedeck/bin/tracedeck review --check --require-verdict --base main 1>&2 || exit 2" }] }] } }
+```
+
 ### Let your agent use it (CLI)
 
 Once the extension has indexed a project, `.tracedeck/bin/tracedeck` is there for any agent with a shell. **Set up AI skill** teaches the agent to use it (projects that already have the skill are refreshed automatically).
@@ -78,6 +93,7 @@ Once the extension has indexed a project, `.tracedeck/bin/tracedeck` is there fo
 - `TraceDeck: Ask AI to explain everything in this folder`
 - `TraceDeck: Explain top hubs`
 - `TraceDeck: Show what a change reaches`
+- `TraceDeck: Review with AI` / `Show the AI review (critical first)`
 - `TraceDeck: Review uncommitted changes` / `...within a folder` / `Mark all changed functions as reviewed`
 - `TraceDeck: Generate Day 1 tour`
 - `TraceDeck: Set up AI skill in this project`
